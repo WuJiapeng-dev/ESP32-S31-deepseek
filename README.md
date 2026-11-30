@@ -1,14 +1,27 @@
 # ESP32-S31-deepseek
 
-ESP32-S31 语音交互固件与工具仓库。当前只有一个模块：**手机 BLE / 板载麦克风 → DeepSeek ASR/对话/TTS → MAX98357 喇叭**。
+ESP32-S31 语音交互固件与工具仓库。当前有两个模块：
+
+1. **`laba(deepseeek)`**：手机 BLE / 板载麦克风 → DeepSeek ASR/对话/TTS → MAX98357 喇叭的固件；
+2. **`网站(deepseeek)`**：纯静态单文件控制台，负责换模型、智能体、角色、音色、MCP、设备接入、日志与 WiFi/蓝牙名配置。
 
 ## 模块
 
 | 模块文件夹 | 说明 |
 |---|---|
 | [`laba(deepseeek)`](<laba(deepseeek)/README.md>) | ESP32-S31 CB V1.1 语音播报 + 自动语音对话固件、接线、构建脚本、串口工具 |
+| [`网站(deepseeek)`](<网站(deepseeek)/README.md>) | 单文件语音控制台：换模型 / 智能体 / 角色 / 音色 / MCP / 新板接入 / 日志 / WiFi 与蓝牙名 |
 
-每个模块都是独立的 ESP-IDF 工程，入口看各自文件夹里的 `README.md`。
+固件模块是独立的 ESP-IDF 工程；网站模块是零依赖静态页面，双击 `网站(deepseeek)/index.html` 即可打开。入口都看各自文件夹里的 `README.md`。
+
+## 网站控制台
+
+`网站(deepseeek)/index.html` 是纯静态单文件页面：
+
+- 设备 / 连接 / 模型 / 智能体 / 角色 / 音色 / MCP / 日志 八个标签；
+- 新开发板支持手动添加或 `?dev=地址&name=名称` 分享链接自动登记，配置按设备隔离；
+- 日志窗口通过设备 `GET /api/logs?id=N` 增量拉取，手机和电脑都能用；
+- 连接页可改 WiFi 名称与蓝牙广播名，通过 `POST /api/save` 同步（固件接口约定见网站 README）。
 
 ## 串口监视器：monitor.bat
 

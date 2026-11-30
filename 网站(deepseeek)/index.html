@@ -1,0 +1,1503 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<title>kskbl 语音控制台</title>
+<style>
+:root{
+  --bg:#f4f6f8;
+  --panel:#ffffff;
+  --panel-2:#fbfcfd;
+  --text:#16202a;
+  --muted:#667085;
+  --line:#e4e8ee;
+  --line-strong:#d5dbe4;
+  --accent:#0e9f6e;
+  --accent-dark:#087f59;
+  --accent-soft:#e7f7f0;
+  --blue:#2563eb;
+  --blue-soft:#eaf1ff;
+  --warn:#b45309;
+  --warn-soft:#fff7e6;
+  --danger:#dc2626;
+  --danger-soft:#fef0f0;
+  --terminal:#0b1220;
+  --terminal-2:#111b2e;
+  --radius:16px;
+  --shadow:0 1px 2px rgba(16,24,40,.04),0 8px 24px rgba(16,24,40,.05);
+  --mono:"Cascadia Mono","SFMono-Regular",Consolas,"Liberation Mono",monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  background:var(--bg);color:var(--text);
+  font-family:"Segoe UI","Microsoft YaHei","PingFang SC","Noto Sans SC",system-ui,-apple-system,sans-serif;
+  font-size:14px;line-height:1.55;-webkit-font-smoothing:antialiased;
+}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+a{color:var(--blue);text-decoration:none}
+a:hover{text-decoration:underline}
+.hidden{display:none!important}
+.muted{color:var(--muted)}
+.small{font-size:12px}
+.mono{font-family:var(--mono)}
+.nowrap{white-space:nowrap}
+
+/* layout */
+.app{display:grid;grid-template-columns:252px minmax(0,1fr);min-height:100vh}
+.sidebar{
+  position:sticky;top:0;height:100vh;display:flex;flex-direction:column;
+  background:var(--panel);border-right:1px solid var(--line);padding:18px 14px 14px;z-index:20;
+}
+.brand{display:flex;align-items:center;gap:10px;padding:4px 8px 16px}
+.brand-mark{
+  width:38px;height:38px;border-radius:12px;flex:none;
+  background:linear-gradient(135deg,#0e9f6e,#0b7a8c);
+  display:grid;place-items:center;color:#fff;box-shadow:0 6px 14px rgba(14,159,110,.25);
+}
+.brand-mark svg{width:22px;height:22px}
+.brand-name{font-weight:750;letter-spacing:.2px;font-size:16px;line-height:1.1}
+.brand-sub{font-size:11px;color:var(--muted);margin-top:3px;letter-spacing:.4px}
+.side-device{padding:0 6px 14px}
+.side-device label{display:block;font-size:11px;color:var(--muted);margin:0 0 6px 2px;letter-spacing:.5px}
+.device-select{
+  width:100%;height:40px;border:1px solid var(--line);border-radius:10px;background:var(--panel-2);
+  padding:0 30px 0 10px;appearance:none;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23667085' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right 10px center;
+}
+.device-select:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.nav{display:flex;flex-direction:column;gap:4px;overflow:auto;padding:2px 2px 8px}
+.nav-btn{
+  display:flex;align-items:center;gap:10px;width:100%;min-height:42px;
+  border:0;background:transparent;border-radius:10px;padding:9px 10px;text-align:left;
+  color:#3d4a5c;font-weight:550;transition:background .15s,color .15s;
+}
+.nav-btn svg{width:18px;height:18px;flex:none;opacity:.8}
+.nav-btn:hover{background:#f3f6f5;color:var(--text)}
+.nav-btn.active{background:var(--accent-soft);color:var(--accent-dark);font-weight:700}
+.nav-btn.active svg{opacity:1}
+.nav-spacer{flex:1}
+.side-foot{border-top:1px solid var(--line);padding:12px 8px 2px;font-size:11px;color:var(--muted);line-height:1.6}
+.side-foot b{color:#475467}
+.main{min-width:0;padding:26px 30px 40px;max-width:1280px;width:100%;margin:0 auto}
+.topbar{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:18px;flex-wrap:wrap}
+.crumb{font-size:12px;color:var(--muted);letter-spacing:.3px;margin-bottom:4px}
+.topbar h1{margin:0;font-size:25px;letter-spacing:-.4px;line-height:1.25}
+.topbar p{margin:5px 0 0;color:var(--muted);font-size:13px;max-width:640px}
+.top-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-top:4px}
+.chip{
+  display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 11px;border-radius:999px;
+  background:var(--panel);border:1px solid var(--line);font-size:12px;color:#475467;white-space:nowrap;
+}
+.chip b{color:var(--text);font-weight:650}
+.chip.model{background:var(--blue-soft);border-color:#d5e2ff;color:#1d4ed8}
+.status-dot{width:7px;height:7px;border-radius:50%;background:#98a2b3;flex:none}
+.status-dot.on{background:var(--accent);box-shadow:0 0 0 3px rgba(14,159,110,.15)}
+.status-dot.err{background:var(--danger);box-shadow:0 0 0 3px rgba(220,38,38,.12)}
+.banner{
+  display:flex;gap:10px;align-items:flex-start;border:1px solid #f5d99a;background:var(--warn-soft);
+  color:#7c4a03;border-radius:12px;padding:11px 13px;font-size:12.5px;margin-bottom:16px;
+}
+.banner svg{width:17px;height:17px;flex:none;margin-top:1px}
+.banner button{margin-left:auto;flex:none;border:0;background:transparent;color:#7c4a03;font-size:12px;font-weight:700}
+
+/* common */
+.page{display:none;animation:fade .18s ease}
+.page.active{display:block}
+@keyframes fade{from{opacity:.3;transform:translateY(3px)}to{opacity:1;transform:none}}
+.page-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin:2px 0 14px;flex-wrap:wrap}
+.page-head h2{margin:0;font-size:19px;letter-spacing:-.2px}
+.page-head p{margin:4px 0 0;color:var(--muted);font-size:12.5px}
+.card{
+  background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);
+  padding:18px;box-shadow:var(--shadow);min-width:0;
+}
+.card h3{margin:0 0 4px;font-size:15px;letter-spacing:-.1px}
+.card .sub{margin:0 0 14px;color:var(--muted);font-size:12.5px}
+.card + .card{margin-top:14px}
+.grid{display:grid;gap:14px}
+.grid-2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.grid-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.stack{display:flex;flex-direction:column;gap:12px}
+.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.row-between{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.grow{flex:1;min-width:0}
+hr.sep{border:0;border-top:1px solid var(--line);margin:16px 0}
+.field{display:flex;flex-direction:column;gap:6px;margin-bottom:13px;min-width:0}
+.field:last-child{margin-bottom:0}
+.field label,.label{font-size:12px;font-weight:650;color:#344054;letter-spacing:.2px}
+.field .hint{font-size:11.5px;color:var(--muted);margin-top:-1px}
+input[type=text],input[type=url],input[type=password],input[type=number],select,textarea{
+  width:100%;border:1px solid var(--line-strong);border-radius:10px;background:var(--panel);
+  padding:9px 11px;min-height:40px;transition:border-color .15s,box-shadow .15s;
+}
+textarea{min-height:140px;resize:vertical;line-height:1.6}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+input[readonly]{background:#f7f9fb;color:#475467}
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:40px;
+  border:1px solid var(--line-strong);border-radius:10px;background:var(--panel);padding:8px 14px;
+  font-weight:650;font-size:13px;color:#344054;transition:background .15s,border-color .15s,transform .05s;
+  white-space:nowrap;
+}
+.btn:hover{background:#f7f9fa;border-color:#c4ccd8}
+.btn:active{transform:translateY(1px)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;box-shadow:0 4px 12px rgba(14,159,110,.18)}
+.btn.primary:hover{background:var(--accent-dark);border-color:var(--accent-dark)}
+.btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
+.btn.danger{color:var(--danger);border-color:#f0caca;background:#fff}
+.btn.danger:hover{background:var(--danger-soft)}
+.btn.ghost{background:transparent;border-color:transparent;color:var(--muted)}
+.btn.ghost:hover{background:#f2f5f7;color:var(--text)}
+.btn.sm{min-height:32px;padding:5px 10px;font-size:12px;border-radius:8px}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.tag{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:2px 8px;font-size:11px;background:#f2f4f7;color:#475467;border:1px solid var(--line)}
+.tag.green{background:var(--accent-soft);color:var(--accent-dark);border-color:#c9ecdc}
+.tag.blue{background:var(--blue-soft);color:#1d4ed8;border-color:#d5e2ff}
+.tag.orange{background:var(--warn-soft);color:#92400e;border-color:#f3dfb6}
+.empty{
+  border:1px dashed var(--line-strong);border-radius:14px;background:var(--panel-2);
+  padding:34px 20px;text-align:center;color:var(--muted);
+}
+.empty .big{font-size:30px;margin-bottom:8px}
+.empty h4{margin:0 0 5px;color:var(--text);font-size:15px}
+.empty p{margin:0 auto 14px;max-width:460px;font-size:12.5px}
+.notice{background:var(--panel-2);border:1px solid var(--line);border-radius:12px;padding:11px 12px;font-size:12px;color:#475467}
+.notice b{color:var(--text)}
+.kv{display:grid;grid-template-columns:120px minmax(0,1fr);gap:6px 10px;font-size:12.5px}
+.kv .k{color:var(--muted)}
+.kv .v{overflow-wrap:anywhere}
+
+/* devices */
+.device-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
+.device-card{
+  position:relative;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:15px;
+  box-shadow:var(--shadow);transition:border-color .15s,box-shadow .15s;min-width:0;
+}
+.device-card:hover{border-color:#c8d4d0}
+.device-card.current{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft),var(--shadow)}
+.device-card .name{font-weight:750;font-size:15px;margin:0 0 2px;overflow-wrap:anywhere}
+.device-card .addr{font-size:11.5px;color:var(--muted);font-family:var(--mono);overflow-wrap:anywhere;margin-bottom:10px}
+.device-card .meta{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.device-card .actions{display:flex;gap:6px;flex-wrap:wrap}
+.device-card .current-flag{position:absolute;top:11px;right:11px}
+.share-box{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.share-box input{flex:1;min-width:180px;font-family:var(--mono);font-size:11.5px}
+.add-device{margin-top:14px;border:1px dashed var(--line-strong);border-radius:14px;padding:16px;background:var(--panel-2)}
+
+/* models */
+.provider-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:16px}
+.provider{
+  text-align:left;border:1px solid var(--line);border-radius:14px;background:var(--panel);padding:13px;
+  display:flex;flex-direction:column;gap:5px;transition:border-color .15s,box-shadow .15s;min-width:0;
+}
+.provider:hover{border-color:#bfd8cf}
+.provider.active{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft);background:#fbfffd}
+.provider .p-name{font-weight:750;font-size:14px;display:flex;align-items:center;gap:7px}
+.provider .p-dot{width:9px;height:9px;border-radius:50%;flex:none}
+.provider .p-desc{font-size:11.5px;color:var(--muted);line-height:1.45}
+.provider .p-model{font-size:11px;font-family:var(--mono);color:#475467;overflow-wrap:anywhere}
+.model-now{display:flex;align-items:center;gap:12px;background:linear-gradient(135deg,#effaf5,#f4f8ff);border:1px solid #d7ebe3;border-radius:14px;padding:13px 15px;margin-bottom:14px}
+.model-now .icon{width:38px;height:38px;border-radius:11px;background:#fff;display:grid;place-items:center;border:1px solid #d7ebe3;flex:none}
+.model-now b{font-size:14px}
+.model-now .muted{font-size:12px}
+
+/* agents */
+.agent-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
+.agent-card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;box-shadow:var(--shadow);min-width:0}
+.agent-card.current{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.agent-top{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.agent-avatar{width:38px;height:38px;border-radius:12px;background:#f1f5f4;display:grid;place-items:center;font-size:20px;flex:none}
+.agent-name{font-weight:750;font-size:14.5px;overflow-wrap:anywhere}
+.agent-prompt{font-size:12px;color:var(--muted);line-height:1.55;height:3.1em;overflow:hidden;margin:8px 0 10px;overflow-wrap:anywhere}
+.agent-actions{display:flex;gap:6px;flex-wrap:wrap}
+.role-box{white-space:pre-wrap;font-size:13px;line-height:1.75}
+
+/* voice */
+.voice-preview{display:flex;gap:12px;align-items:center;border:1px solid var(--line);border-radius:14px;padding:14px;background:var(--panel-2)}
+.voice-orb{width:44px;height:44px;border-radius:50%;background:linear-gradient(135deg,#0e9f6e,#3b82f6);display:grid;place-items:center;color:#fff;flex:none}
+.voice-orb svg{width:21px;height:21px}
+input[type=range]{width:100%;accent-color:var(--accent);height:30px}
+.voice-row{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:700px){.voice-row{grid-template-columns:1fr}}
+
+/* mcp */
+.mcp-list{display:flex;flex-direction:column;gap:10px}
+.mcp-item{display:flex;gap:12px;align-items:flex-start;border:1px solid var(--line);border-radius:13px;padding:13px;background:var(--panel);min-width:0}
+.mcp-icon{width:34px;height:34px;border-radius:10px;background:var(--blue-soft);color:#1d4ed8;display:grid;place-items:center;flex:none}
+.mcp-main{flex:1;min-width:0}
+.mcp-main .name{font-weight:700;font-size:13.5px}
+.mcp-main .url{font-size:11.5px;color:var(--muted);font-family:var(--mono);overflow-wrap:anywhere;margin-top:2px}
+.mcp-main .desc{font-size:12px;color:var(--muted);margin-top:4px}
+.switch{position:relative;display:inline-block;width:40px;height:23px;flex:none}
+.switch input{opacity:0;width:0;height:0;position:absolute}
+.switch span{position:absolute;inset:0;background:#cfd6df;border-radius:999px;transition:.2s;cursor:pointer}
+.switch span:before{content:"";position:absolute;width:17px;height:17px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.2s;box-shadow:0 1px 2px rgba(0,0,0,.2)}
+.switch input:checked + span{background:var(--accent)}
+.switch input:checked + span:before{transform:translateX(17px)}
+
+/* logs */
+.log-card{padding:0;overflow:hidden;border-radius:16px}
+.log-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px 14px;border-bottom:1px solid var(--line);background:var(--panel)}
+.log-toolbar .grow{flex:1}
+.log-status{font-size:11.5px;color:var(--muted);display:flex;align-items:center;gap:7px;min-width:0;overflow-wrap:anywhere}
+.log-wrap{background:var(--terminal);position:relative;height:min(58vh,600px);min-height:320px;overflow:auto;scrollbar-color:#39445a #0b1220}
+.log-view{padding:12px 14px 18px;font-family:var(--mono);font-size:12.5px;line-height:1.65;color:#d7e0ea;white-space:pre-wrap;overflow-wrap:anywhere}
+.log-line{padding:1px 0}
+.log-line.sys{color:#7dd3fc}
+.log-line.err{color:#fca5a5}
+.log-line.ok{color:#86efac}
+.log-line.dim{color:#8b98ab}
+.log-empty{color:#7c8aa0;padding:28px 14px;font-family:var(--mono);font-size:12.5px;text-align:center}
+.log-foot{display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:10px 14px;border-top:1px solid var(--line);background:var(--panel);font-size:11.5px;color:var(--muted)}
+.log-foot input{min-height:32px;width:92px;padding:4px 8px;font-size:12px}
+.term-dot{width:8px;height:8px;border-radius:50%;background:#ff5f57;display:inline-block;margin-right:4px}
+.term-dot.y{background:#febc2e}.term-dot.g{background:#28c840}
+
+/* modal + toast */
+.modal-mask{position:fixed;inset:0;background:rgba(15,23,42,.42);display:flex;align-items:center;justify-content:center;padding:18px;z-index:100;backdrop-filter:blur(2px)}
+.modal{background:var(--panel);border-radius:18px;width:min(560px,100%);max-height:92vh;overflow:auto;box-shadow:0 24px 70px rgba(15,23,42,.3);animation:pop .16s ease}
+@keyframes pop{from{transform:translateY(10px);opacity:.5}to{transform:none;opacity:1}}
+.modal-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:17px 18px 0}
+.modal-head h3{margin:0;font-size:17px}
+.modal-head .x{border:0;background:transparent;width:34px;height:34px;border-radius:9px;font-size:22px;line-height:1;color:var(--muted)}
+.modal-head .x:hover{background:#f2f4f7;color:var(--text)}
+.modal-body{padding:15px 18px 4px}
+.modal-foot{display:flex;justify-content:flex-end;gap:8px;padding:12px 18px 18px;flex-wrap:wrap}
+#toasts{position:fixed;right:16px;bottom:16px;display:flex;flex-direction:column;gap:8px;z-index:120;max-width:min(380px,calc(100vw - 32px))}
+.toast{background:#101828;color:#fff;border-radius:11px;padding:10px 13px;font-size:12.5px;box-shadow:0 10px 30px rgba(15,23,42,.25);display:flex;gap:8px;align-items:flex-start;animation:pop .18s ease;overflow-wrap:anywhere}
+.toast.ok{background:#065f46}.toast.err{background:#991b1b}.toast.warn{background:#92400e}
+
+/* mobile */
+@media(max-width:900px){
+  .app{display:block}
+  .sidebar{position:sticky;top:0;height:auto;border-right:0;border-bottom:1px solid var(--line);padding:10px 12px 0;box-shadow:0 4px 18px rgba(16,24,40,.04)}
+  .brand{padding:2px 4px 8px}
+  .brand-mark{width:34px;height:34px;border-radius:10px}
+  .brand-name{font-size:15px}
+  .brand-sub{display:none}
+  .side-device{padding:0 2px 8px;display:flex;align-items:center;gap:8px}
+  .side-device label{margin:0;white-space:nowrap}
+  .device-select{height:36px;max-width:100%}
+  .nav{flex-direction:row;flex-wrap:wrap;overflow:visible;overflow-y:visible;gap:6px;padding:0 0 9px;scrollbar-width:none}
+  .nav::-webkit-scrollbar{display:none}
+  .nav-btn{flex:1 1 calc(25% - 6px);width:auto;min-width:0;min-height:38px;padding:7px 6px;justify-content:center;border:1px solid transparent;font-size:12px;gap:6px}
+  .nav-btn.active{border-color:#c9ecdc}
+  .nav-btn svg{width:16px;height:16px}
+  .nav-spacer,.side-foot{display:none}
+  .main{padding:16px 13px 34px}
+  .topbar{margin-bottom:14px;gap:8px}
+  .topbar h1{font-size:21px}
+  .topbar p{font-size:12px}
+  .top-actions{padding-top:0}
+  .chip{height:27px;font-size:11px;padding:0 9px}
+  .grid-2,.grid-3{grid-template-columns:1fr}
+  .card{padding:14px;border-radius:14px}
+  .page-head h2{font-size:17px}
+  .device-grid{grid-template-columns:1fr}
+  .btn{min-height:44px}
+  .btn.sm{min-height:34px}
+  .log-wrap{height:52vh;min-height:280px}
+  .log-toolbar{padding:10px}
+  .log-view{font-size:11.5px;padding:10px 11px 16px}
+  .modal-mask{padding:10px;align-items:flex-end}
+  .modal{max-height:94vh;border-radius:16px 16px 12px 12px}
+  .device-card .actions .btn{flex:1}
+  .share-box input{min-width:100%}
+  .kv{grid-template-columns:96px minmax(0,1fr)}
+  #toasts{left:12px;right:12px;bottom:12px;max-width:none}
+}
+@media(max-width:420px){
+  .topbar h1{font-size:19px}
+  .model-now{align-items:flex-start}
+  .provider-grid{grid-template-columns:1fr}
+  .nav-btn{flex-basis:calc(33.333% - 6px)}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M9 7V5h6v2M9 13h.01M15 13h.01M9 16h6"/></svg>
+      </div>
+      <div>
+        <div class="brand-name">kskbl 控制台</div>
+        <div class="brand-sub">ESP32-S31 · DEEPSEEK VOICE</div>
+      </div>
+    </div>
+    <div class="side-device">
+      <label for="deviceSelect">当前设备</label>
+      <select id="deviceSelect" class="device-select" aria-label="当前设备"></select>
+    </div>
+    <nav class="nav" id="nav" aria-label="主导航">
+      <button class="nav-btn" data-tab="devices"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9h6v6H9z"/></svg>设备</button>
+      <button class="nav-btn" data-tab="connection"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5.5 5.5 0 0 1 7 0"/><circle cx="12" cy="19" r="1"/></svg>连接</button>
+      <button class="nav-btn" data-tab="model"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.1 2.1m8.6 8.6 2.1 2.1m0-12.8-2.1 2.1M7.7 16.3l-2.1 2.1"/><circle cx="12" cy="12" r="3.2"/></svg>模型</button>
+      <button class="nav-btn" data-tab="agents"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3 2.8-4.7 5.5-4.7s4.9 1.7 5.5 4.7M16 5.5a3 3 0 0 1 0 5.8M17.5 14.5c2 .5 3.2 2 3.5 4.5"/></svg>智能体</button>
+      <button class="nav-btn" data-tab="role"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h14v13H9l-4 3z"/><path d="M8 8h8M8 11h6"/></svg>角色</button>
+      <button class="nav-btn" data-tab="voice"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg>音色</button>
+      <button class="nav-btn" data-tab="mcp"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 12h8M12 8v8"/><rect x="3.5" y="3.5" width="6" height="6" rx="1.5"/><rect x="14.5" y="3.5" width="6" height="6" rx="1.5"/><rect x="3.5" y="14.5" width="6" height="6" rx="1.5"/><rect x="14.5" y="14.5" width="6" height="6" rx="1.5"/></svg>MCP</button>
+      <button class="nav-btn" data-tab="logs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="m7 9 3 3-3 3M13 15h4"/></svg>日志</button>
+    </nav>
+    <div class="nav-spacer"></div>
+    <div class="side-foot">
+      本地配置 · 按设备隔离<br>
+      数据保存在浏览器 <b>localStorage</b><br>
+      <span class="mono" style="font-size:10px">v1.0</span>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div>
+        <div class="crumb">控制台 / <span id="crumbPage">设备</span></div>
+        <h1 id="pageTitle">设备</h1>
+        <p id="pageSub">管理接入的开发板，配置与日志都作用于当前设备。</p>
+      </div>
+      <div class="top-actions">
+        <span class="chip model" id="modelChip"><span class="status-dot"></span>未配置模型</span>
+        <span class="chip" id="deviceChip"><span class="status-dot"></span><b>未选择设备</b></span>
+      </div>
+    </header>
+
+    <div class="banner hidden" id="mixedBanner">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3 2 21h20L12 3z"/><path d="M12 9v5M12 18h.01"/></svg>
+      <div><b>混合内容限制：</b>当前页面是 https，而设备地址是 http，浏览器会拦截请求。这是浏览器规则，不是网站 bug。请用设备自己提供的页面，或在电脑上用本地 http 方式打开本页面。</div>
+      <button type="button" data-action="dismiss-banner">知道了</button>
+    </div>
+
+    <!-- 设备 -->
+    <section class="page" id="page-devices">
+      <div class="page-head">
+        <div><h2>我的开发板</h2><p>每个设备独立保存模型、智能体、音色、MCP 与连接配置，互不干扰。</p></div>
+        <button class="btn primary" data-action="add-device">＋ 添加开发板</button>
+      </div>
+      <div class="device-grid" id="deviceGrid"></div>
+      <div class="card" style="margin-top:14px">
+        <h3>分享接入链接</h3>
+        <p class="sub">把下面链接发给别人，手机或电脑打开即自动登记这块板子。</p>
+        <div class="share-box">
+          <input id="shareLink" type="text" readonly aria-label="分享链接">
+          <button class="btn" data-action="copy-share">复制链接</button>
+        </div>
+        <p class="hint" style="margin:9px 0 0;color:var(--muted);font-size:11.5px">格式：<span class="mono">?dev=http://192.168.1.50&amp;name=客厅音箱</span></p>
+      </div>
+    </section>
+
+    <!-- 连接 -->
+    <section class="page" id="page-connection">
+      <div class="page-head"><div><h2>连接 / 设备信息</h2><p>查看设备状态，修改 WiFi 名称与蓝牙广播名并同步到当前设备。</p></div></div>
+      <div class="grid grid-2">
+        <div class="card">
+          <h3>设备连接</h3>
+          <p class="sub">设备需与手机/电脑在同一局域网；地址示例 <span class="mono">http://192.168.1.50</span>。</p>
+          <div class="field">
+            <label for="connAddr">设备地址</label>
+            <input id="connAddr" type="text" inputmode="url" placeholder="http://192.168.1.50">
+            <span class="hint">支持 http / https；留空则只能浏览本地配置。</span>
+          </div>
+          <div class="row">
+            <button class="btn blue" data-action="test-device">测试连接 / 读取状态</button>
+            <button class="btn" data-action="open-logs">打开日志</button>
+          </div>
+          <hr class="sep">
+          <div class="kv">
+            <div class="k">连接状态</div><div class="v" id="connStateText">未检测</div>
+            <div class="k">最近响应</div><div class="v" id="connLastSeen">—</div>
+          </div>
+        </div>
+        <div class="card">
+          <h3>WiFi 与蓝牙</h3>
+          <p class="sub">WiFi 请使用 2.4G 频段；蓝牙名默认含一个空格，逐字符保留。</p>
+          <div class="field"><label for="wifiSsid">WiFi 名称（SSID）</label><input id="wifiSsid" type="text" placeholder="例如 G203" autocomplete="off"></div>
+          <div class="field"><label for="wifiPass">WiFi 密码</label><input id="wifiPass" type="password" placeholder="不修改可留空" autocomplete="new-password"></div>
+          <div class="field"><label for="btName">蓝牙广播名</label><input id="btName" type="text" placeholder="kskbl zdjd"><span class="hint">默认 <span class="mono">kskbl zdjd</span>，含空格。</span></div>
+          <div class="row">
+            <button class="btn primary" data-action="save-connection">保存并同步到设备</button>
+          </div>
+          <p class="small" id="saveFeedback" style="margin:9px 0 0;color:var(--muted)">修改会先保存到本机，再通过 <span class="mono">POST /api/save</span> 下发。</p>
+        </div>
+      </div>
+      <div class="card" style="margin-top:14px">
+        <div class="row-between"><h3 style="margin:0">设备状态（GET /api/state）</h3><button class="btn sm" data-action="test-device">刷新</button></div>
+        <pre id="stateDump" class="mono" style="margin:12px 0 0;background:#f7f9fb;border:1px solid var(--line);border-radius:12px;padding:12px;font-size:11.5px;max-height:260px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere">尚未读取。点击“测试连接 / 读取状态”。</pre>
+      </div>
+    </section>
+
+    <!-- 模型 -->
+    <section class="page" id="page-model">
+      <div class="page-head"><div><h2>更换模型</h2><p>切换当前设备使用的大模型；保存后立即生效并显示在顶部。</p></div></div>
+      <div id="modelCurrent" class="model-now"></div>
+      <div class="provider-grid" id="providerGrid"></div>
+      <div class="card">
+        <h3>模型参数</h3>
+        <p class="sub">接口地址兼容 OpenAI Chat Completions；Key 只保存在本机 localStorage。</p>
+        <div class="grid grid-2">
+          <div class="field"><label for="modelName">模型名称</label><input id="modelName" type="text" list="modelList" placeholder="deepseek-chat"><datalist id="modelList"></datalist></div>
+          <div class="field"><label for="modelTemp">温度（0~2）</label><input id="modelTemp" type="number" min="0" max="2" step="0.1" value="0.7"></div>
+        </div>
+        <div class="field"><label for="modelBase">接口地址 Base URL</label><input id="modelBase" type="url" placeholder="https://api.deepseek.com"></div>
+        <div class="field"><label for="modelKey">API Key</label><input id="modelKey" type="password" placeholder="sk-...（可留空，稍后填写）" autocomplete="off"><span class="hint">仅保存在当前浏览器；不会上传到任何第三方。</span></div>
+        <div class="row"><button class="btn primary" data-action="save-model">保存模型配置</button><button class="btn" data-action="test-model">检查配置</button></div>
+      </div>
+    </section>
+
+    <!-- 智能体 -->
+    <section class="page" id="page-agents">
+      <div class="page-head"><div><h2>智能体</h2><p>每个智能体有自己的角色提示词和音色；同一时间只有一个“当前智能体”。</p></div><button class="btn primary" data-action="add-agent">＋ 新建智能体</button></div>
+      <div class="agent-grid" id="agentGrid"></div>
+    </section>
+
+    <!-- 角色 -->
+    <section class="page" id="page-role">
+      <div class="page-head"><div><h2>角色设定</h2><p>编辑当前智能体的人设提示词。提示词越长，回答越稳定，但也会占用更多上下文。</p></div></div>
+      <div class="card">
+        <div class="field"><label for="roleAgent">选择智能体</label><select id="roleAgent"></select></div>
+        <div class="field"><label for="rolePrompt">角色提示词（System Prompt）</label><textarea id="rolePrompt" placeholder="你是“小智”，一个耐心、口语化的中文语音助手……"></textarea></div>
+        <div class="row"><button class="btn primary" data-action="save-role">保存角色</button><button class="btn" data-action="reset-role">恢复默认提示词</button><span class="small muted" id="roleHint"></span></div>
+      </div>
+    </section>
+
+    <!-- 音色 -->
+    <section class="page" id="page-voice">
+      <div class="page-head"><div><h2>音色与试听</h2><p>为当前智能体选择音色；试听使用浏览器自带中文语音，不消耗设备额度。</p></div></div>
+      <div class="grid grid-2">
+        <div class="card">
+          <h3>音色</h3>
+          <p class="sub">不同浏览器可用音色不同；设备端实际音色由固件/TTS 决定。</p>
+          <div class="field"><label for="voiceSelect">中文音色</label><select id="voiceSelect"></select></div>
+          <div class="voice-row">
+            <div class="field"><label for="voiceRate">语速 <span id="rateVal" class="mono">1.0</span></label><input id="voiceRate" type="range" min="0.6" max="1.6" step="0.05" value="1"></div>
+            <div class="field"><label for="voicePitch">音调 <span id="pitchVal" class="mono">1.0</span></label><input id="voicePitch" type="range" min="0.6" max="1.5" step="0.05" value="1"></div>
+          </div>
+          <div class="row"><button class="btn primary" data-action="save-voice">保存音色</button><button class="btn" data-action="preview-voice">▶ 试听</button><button class="btn" data-action="stop-voice">停止</button></div>
+        </div>
+        <div class="card">
+          <h3>试听文本</h3>
+          <div class="voice-preview">
+            <div class="voice-orb"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v18M8 7v10M4 10v4M16 7v10M20 10v4"/></svg></div>
+            <div class="grow"><div style="font-weight:700" id="voiceNamePreview">晓晓 · 女声</div><div class="small muted">浏览器本地试听</div></div>
+          </div>
+          <div class="field" style="margin-top:14px"><label for="voiceSample">朗读内容</label><textarea id="voiceSample" style="min-height:110px">你好，我是你的语音助手，今天想聊点什么？</textarea></div>
+          <p class="small muted">如果试听没有声音：先点一下页面，或在系统设置里检查中文语音包。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- MCP -->
+    <section class="page" id="page-mcp">
+      <div class="page-head"><div><h2>MCP 工具</h2><p>给智能体挂载外部工具（搜索、天气、家居控制等）。配置保存在当前设备，启停即时保存。</p></div><button class="btn primary" data-action="add-mcp">＋ 添加 MCP</button></div>
+      <div class="card">
+        <div class="mcp-list" id="mcpList"></div>
+        <div class="notice" style="margin-top:14px"><b>接口约定：</b>MCP 列表通过 <span class="mono">POST /api/save</span> 的 <span class="mono">mcp</span> 字段下发；设备端未实现时仅保存在本机。传输方式支持 SSE / HTTP / stdio（stdio 仅本机进程）。</div>
+      </div>
+    </section>
+
+    <!-- 日志 -->
+    <section class="page" id="page-logs">
+      <div class="page-head"><div><h2>日志 / 串口监视</h2><p>从设备 <span class="mono">GET /api/logs?id=N</span> 增量拉取，1.2 秒刷新；浏览器不能直接读电脑串口。</p></div></div>
+      <div class="card log-card">
+        <div class="log-toolbar">
+          <div class="log-status"><span class="term-dot"></span><span class="term-dot y"></span><span class="term-dot g"></span><span id="logStatusText" style="margin-left:6px">准备就绪</span></div>
+          <div class="grow"></div>
+          <button class="btn sm" data-action="log-pause" id="logPauseBtn">暂停</button>
+          <button class="btn sm" data-action="log-clear">清空</button>
+          <button class="btn sm" data-action="log-copy">复制</button>
+          <label class="small muted" style="display:inline-flex;align-items:center;gap:5px;white-space:nowrap"><input type="checkbox" id="logAutoScroll" checked style="width:auto;min-height:auto">自动滚动</label>
+        </div>
+        <div class="log-wrap" id="logWrap"><div class="log-view" id="logView"></div></div>
+        <div class="log-foot">
+          <span>端口 <input id="logPort" type="text" placeholder="COM8" aria-label="串口端口"></span>
+          <span>波特率 <input id="logBaud" type="number" placeholder="115200" aria-label="波特率"></span>
+          <span class="grow"></span>
+          <span id="logCount">0 行</span>
+          <span>· 网页日志来自设备 HTTP；直连电脑串口请用 <b class="mono">monitor.bat</b></span>
+        </div>
+      </div>
+      <div class="notice" style="margin-top:12px">网页只能通过设备提供的 <span class="mono">/api/logs</span> 看日志。若要直接看 CH343 串口，双击模块根目录的 <b class="mono">monitor.bat</b>（默认 COM8 / 115200）。</div>
+    </section>
+  </main>
+</div>
+
+<div id="modalRoot"></div>
+<div id="toasts" aria-live="polite"></div>
+
+<script>
+(function(){
+"use strict";
+
+var LS = {
+  devices: "kskbl.console.devices.v1",
+  current: "kskbl.console.current.v1",
+  prefix: "kskbl.console.device.",
+  suffix: ".v1"
+};
+var PROVIDERS = {
+  deepseek: {name:"DeepSeek", color:"#4f46e5", base:"https://api.deepseek.com", models:["deepseek-chat","deepseek-reasoner"], desc:"DeepSeek 官方对话模型，中文能力好，价格低。"},
+  qwen: {name:"通义千问 Qwen", color:"#0ea5e9", base:"https://dashscope.aliyuncs.com/compatible-mode/v1", models:["qwen-plus","qwen-turbo","qwen-max","qwen-long"], desc:"阿里云百炼 OpenAI 兼容接口，模型选择多。"},
+  custom: {name:"自定义兼容接口", color:"#0e9f6e", base:"", models:[""], desc:"任意 OpenAI Chat Completions 兼容服务（本地 Ollama 等）。"}
+};
+var VOICE_CATALOG = [
+  {id:"zh-CN-XiaoxiaoNeural", name:"晓晓", desc:"女声 · 自然亲切"},
+  {id:"zh-CN-YunxiNeural", name:"云希", desc:"男声 · 年轻"},
+  {id:"zh-CN-XiaoyiNeural", name:"晓伊", desc:"女声 · 活泼"},
+  {id:"zh-CN-YunjianNeural", name:"云健", desc:"男声 · 沉稳"},
+  {id:"zh-CN-liaoning-XiaobeiNeural", name:"小北", desc:"女声 · 东北"},
+  {id:"zh-CN-shaanxi-XiaoniNeural", name:"小妮", desc:"女声 · 陕西"}
+];
+var PAGES = {
+  devices:{title:"设备", sub:"管理接入的开发板，配置与日志都作用于当前设备。"},
+  connection:{title:"连接", sub:"查看设备状态，修改 WiFi 名称与蓝牙广播名并同步。"},
+  model:{title:"模型", sub:"切换当前设备使用的大语言模型。"},
+  agents:{title:"智能体", sub:"新增、编辑、删除，并选择当前智能体。"},
+  role:{title:"角色", sub:"编辑当前智能体的人设提示词。"},
+  voice:{title:"音色", sub:"选择音色并试听。"},
+  mcp:{title:"MCP", sub:"配置外部工具与 MCP 服务。"},
+  logs:{title:"日志", sub:"设备串口日志，通过 HTTP 增量拉取。"}
+};
+
+var state = {
+  devices: [],
+  currentId: null,
+  settings: null,
+  page: "devices",
+  runtime: {online: null, lastSeen: 0, error: ""},
+  log: {lastId:0, lines:[], paused:false, timer:null, inFlight:false, errors:0}
+};
+var modalSubmit = null;
+
+function $(id){ return document.getElementById(id); }
+function esc(s){
+  return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){
+    return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c];
+  });
+}
+function uid(prefix){
+  return prefix + Date.now().toString(36) + Math.random().toString(36).slice(2,7);
+}
+function nowTime(){
+  var d = new Date();
+  function p(n){ return n<10 ? "0"+n : ""+n; }
+  return p(d.getHours())+":"+p(d.getMinutes())+":"+p(d.getSeconds());
+}
+function toast(msg, type){
+  var box = $("toasts");
+  var el = document.createElement("div");
+  el.className = "toast " + (type || "ok");
+  el.textContent = msg;
+  box.appendChild(el);
+  setTimeout(function(){ el.remove(); }, 3600);
+}
+function copyText(text, okMsg){
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(function(){ toast(okMsg || "已复制", "ok"); },
+      function(){ fallbackCopy(text, okMsg); });
+  } else {
+    fallbackCopy(text, okMsg);
+  }
+}
+function fallbackCopy(text, okMsg){
+  try {
+    var ta = document.createElement("textarea");
+    ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove();
+    toast(okMsg || "已复制", "ok");
+  } catch(e) { toast("复制失败，请手动选择", "err"); }
+}
+function defaultSettings(){
+  return {
+    version: 1,
+    model: {provider:"deepseek", baseUrl:PROVIDERS.deepseek.base, model:"deepseek-chat", apiKey:"", temperature:0.7},
+    agents: [{id:"ag_default", name:"小智", emoji:"🤖", prompt:"你是“小智”，一个耐心、口语化的中文语音助手。回答要简短自然，适合直接朗读；不确定时不要编造，必要时反问一句。", voice:"zh-CN-XiaoxiaoNeural"}],
+    currentAgent: "ag_default",
+    voice: {rate:1, pitch:1, sample:"你好，我是你的语音助手，今天想聊点什么？"},
+    mcp: [],
+    connection: {ssid:"", pass:"", btName:"kskbl zdjd"},
+    deviceInfo: {port:"COM8", baud:115200}
+  };
+}
+function clone(o){ return JSON.parse(JSON.stringify(o)); }
+function mergeSettings(raw){
+  var d = defaultSettings();
+  if (!raw || typeof raw !== "object") return d;
+  ["model","voice","connection","deviceInfo"].forEach(function(k){
+    if (raw[k] && typeof raw[k] === "object") Object.assign(d[k], raw[k]);
+  });
+  if (Array.isArray(raw.agents) && raw.agents.length) d.agents = raw.agents;
+  if (typeof raw.currentAgent === "string") d.currentAgent = raw.currentAgent;
+  if (Array.isArray(raw.mcp)) d.mcp = raw.mcp;
+  if (!d.agents.some(function(a){return a.id===d.currentAgent;})) d.currentAgent = d.agents[0].id;
+  d.voice.rate = Number(d.voice.rate) || 1;
+  d.voice.pitch = Number(d.voice.pitch) || 1;
+  d.model.temperature = Number(d.model.temperature);
+  if (isNaN(d.model.temperature)) d.model.temperature = 0.7;
+  if (!d.connection.btName) d.connection.btName = "kskbl zdjd";
+  return d;
+}
+function loadStore(){
+  try {
+    var raw = localStorage.getItem(LS.devices);
+    state.devices = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(state.devices)) state.devices = [];
+    state.devices = state.devices.filter(function(d){return d && d.addr && d.id;});
+  } catch(e) { state.devices = []; }
+  try { state.currentId = localStorage.getItem(LS.current) || null; } catch(e) { state.currentId = null; }
+  if (!state.devices.some(function(d){return d.id===state.currentId;})) {
+    state.currentId = state.devices.length ? state.devices[0].id : null;
+  }
+  loadCurrentSettings();
+}
+function loadCurrentSettings(){
+  state.settings = null;
+  if (!state.currentId) return;
+  try {
+    var raw = localStorage.getItem(LS.prefix + state.currentId + LS.suffix);
+    state.settings = mergeSettings(raw ? JSON.parse(raw) : null);
+  } catch(e) { state.settings = defaultSettings(); }
+  /* 新设备第一次选中时就把默认配置落盘，切换/刷新后仍能按设备找回 */
+  saveSettings();
+}
+function saveDevices(){
+  try { localStorage.setItem(LS.devices, JSON.stringify(state.devices)); } catch(e) {}
+  try { localStorage.setItem(LS.current, state.currentId || ""); } catch(e) {}
+}
+function saveSettings(){
+  if (!state.currentId || !state.settings) return;
+  try { localStorage.setItem(LS.prefix + state.currentId + LS.suffix, JSON.stringify(state.settings)); } catch(e) {}
+}
+function currentDevice(){
+  for (var i=0;i<state.devices.length;i++) if (state.devices[i].id===state.currentId) return state.devices[i];
+  return null;
+}
+function currentAgent(){
+  if (!state.settings) return null;
+  for (var i=0;i<state.settings.agents.length;i++) if (state.settings.agents[i].id===state.settings.currentAgent) return state.settings.agents[i];
+  return state.settings.agents[0] || null;
+}
+function providerInfo(){
+  return PROVIDERS[(state.settings && state.settings.model.provider) || "deepseek"] || PROVIDERS.custom;
+}
+function normalizeAddr(v){
+  v = String(v || "").trim();
+  if (!v) return "";
+  if (!/^https?:\/\//i.test(v)) v = "http://" + v;
+  return v.replace(/\/+$/,"");
+}
+function hostOf(addr){
+  return String(addr||"").replace(/^https?:\/\//i,"").replace(/\/.*$/,"");
+}
+function isHttpsPage(){ return location.protocol === "https:"; }
+function hasMixedContent(){
+  var d = currentDevice();
+  return !!(d && isHttpsPage() && /^http:\/\//i.test(d.addr));
+}
+
+function pushLog(text, cls){
+  state.log.lines.push({t:nowTime(), text:String(text), cls:cls||""});
+  if (state.log.lines.length > 1500) state.log.lines.shift();
+  appendLogLine(state.log.lines[state.log.lines.length-1]);
+  updateLogCount();
+}
+function appendLogLine(item){
+  var view = $("logView");
+  if (!view) return;
+  var empty = view.querySelector(".log-empty");
+  if (empty) empty.remove();
+  var el = document.createElement("div");
+  el.className = "log-line " + (item.cls||"");
+  el.textContent = "[" + item.t + "] " + item.text;
+  view.appendChild(el);
+  while (view.children.length > 1500) view.removeChild(view.firstChild);
+  if ($("logAutoScroll") && $("logAutoScroll").checked) {
+    var wrap = $("logWrap");
+    wrap.scrollTop = wrap.scrollHeight;
+  }
+}
+function updateLogCount(){
+  var el = $("logCount");
+  if (el) el.textContent = state.log.lines.length + " 行";
+}
+function renderLogLines(){
+  var view = $("logView");
+  if (!view) return;
+  view.innerHTML = "";
+  if (!state.log.lines.length) {
+    var e = document.createElement("div");
+    e.className = "log-empty";
+    e.textContent = "等待设备日志…  连接设备后这里会显示 /api/logs 的内容。";
+    view.appendChild(e);
+    return;
+  }
+  state.log.lines.forEach(function(item){
+    var el = document.createElement("div");
+    el.className = "log-line " + (item.cls||"");
+    el.textContent = "[" + item.t + "] " + item.text;
+    view.appendChild(el);
+  });
+  if ($("logAutoScroll") && $("logAutoScroll").checked) {
+    var wrap = $("logWrap"); wrap.scrollTop = wrap.scrollHeight;
+  }
+  updateLogCount();
+}
+
+/* ---------------- API ---------------- */
+async function deviceFetch(path, opts, timeout){
+  var dev = currentDevice();
+  if (!dev || !dev.addr) throw new Error("未设置设备地址");
+  var ctrl = new AbortController();
+  var timer = setTimeout(function(){ ctrl.abort(); }, timeout || 5000);
+  try {
+    var headers = Object.assign({"Content-Type":"application/json"}, (opts && opts.headers) || {});
+    var res = await fetch(dev.addr + path, Object.assign({}, opts || {}, {signal:ctrl.signal, headers:headers}));
+    state.runtime.online = true;
+    state.runtime.lastSeen = Date.now();
+    state.runtime.error = "";
+    return res;
+  } catch(e) {
+    state.runtime.online = false;
+    state.runtime.error = e && e.name === "AbortError" ? "请求超时" : (e.message || "网络错误");
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+function setOnline(ok, msg){
+  state.runtime.online = ok;
+  state.runtime.lastSeen = Date.now();
+  if (msg) state.runtime.error = msg;
+  renderHeader();
+  renderConnStatus();
+}
+async function fetchState(showToast){
+  var dev = currentDevice();
+  if (!dev || !dev.addr) { if (showToast) toast("请先填写设备地址", "warn"); return null; }
+  try {
+    var res = await deviceFetch("/api/state", {method:"GET"}, 4500);
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    var txt = await res.text();
+    var data = {};
+    try { data = txt ? JSON.parse(txt) : {}; } catch(e) { data = {raw:txt}; }
+    applyState(data);
+    setOnline(true);
+    if (showToast) toast("连接成功，已读取设备状态", "ok");
+    return data;
+  } catch(e) {
+    setOnline(false, e.message);
+    pushLog("读取 /api/state 失败：" + e.message, "err");
+    if (showToast) toast("连接失败：" + e.message, "err");
+    return null;
+  }
+}
+function applyState(data){
+  if (!state.settings || !data) return;
+  var c = state.settings.connection;
+  var ssid = data.ssid || data.wifi_ssid || (data.wifi && data.wifi.ssid) || "";
+  var bt = data.bt_name || data.btName || data.bluetooth_name || "";
+  if (ssid) c.ssid = ssid;
+  if (bt) c.btName = bt;
+  var info = data.device || data.device_info || {};
+  if (data.port) state.settings.deviceInfo.port = data.port;
+  if (data.baud) state.settings.deviceInfo.baud = Number(data.baud);
+  if (info.port) state.settings.deviceInfo.port = info.port;
+  if (info.baud) state.settings.deviceInfo.baud = Number(info.baud);
+  saveSettings();
+  $("stateDump").textContent = JSON.stringify(data, null, 2);
+  renderConnectionFields();
+  renderHeader();
+}
+async function testConnection(){
+  $("saveFeedback").textContent = "正在测试连接…";
+  var st = await fetchState(true);
+  if (st) {
+    $("saveFeedback").textContent = "连接正常，已读取设备状态。";
+  } else {
+    $("saveFeedback").textContent = "连接失败：" + (state.runtime.error || "无法访问设备");
+  }
+  renderConnStatus();
+}
+async function saveConnection(){
+  var dev = currentDevice();
+  if (!dev) { toast("请先添加设备", "warn"); return; }
+  if (!state.settings) state.settings = defaultSettings();
+  var addr = normalizeAddr($("connAddr").value);
+  var ssid = $("wifiSsid").value.trim();
+  var pass = $("wifiPass").value;
+  var bt = $("btName").value.trim() || "kskbl zdjd";
+  if (!addr) { toast("请填写设备地址", "warn"); return; }
+  if (!ssid) { toast("WiFi 名称不能为空", "warn"); return; }
+  dev.addr = addr;
+  state.settings.connection.ssid = ssid;
+  state.settings.connection.pass = pass;
+  state.settings.connection.btName = bt;
+  saveDevices(); saveSettings();
+  $("saveFeedback").textContent = "已保存，正在同步到设备…";
+  toast("已保存，正在同步到设备…", "warn");
+  if (!/^http:\/\//i.test(addr) && !/^https:\/\//i.test(addr)) {
+    $("saveFeedback").textContent = "已保存到本机；设备地址协议不正确，未下发。";
+    return;
+  }
+  try {
+    var payload = {ssid:ssid, bt_name:bt};
+    if (pass) payload.pass = pass;
+    var res = await deviceFetch("/api/save", {
+      method:"POST",
+      body:JSON.stringify(payload)
+    }, 6000);
+    var txt = await res.text();
+    if (!res.ok) throw new Error("HTTP " + res.status + (txt ? " · " + txt.slice(0,120) : ""));
+    $("saveFeedback").textContent = "同步成功：WiFi 与蓝牙名已下发。";
+    toast("同步成功，设备已保存", "ok");
+    pushLog("已下发 WiFi/蓝牙名：" + ssid + " / " + bt, "ok");
+    setOnline(true);
+    await fetchState(false);
+  } catch(e) {
+    $("saveFeedback").textContent = "已保存到本机，但同步失败：" + e.message;
+    toast("同步失败：" + e.message, "err");
+    pushLog("POST /api/save 失败：" + e.message, "err");
+    setOnline(false, e.message);
+  }
+  renderHeader();
+}
+
+/* ---------------- render ---------------- */
+function renderAll(){
+  if (!state.settings) state.settings = defaultSettings();
+  renderDeviceSelect();
+  renderHeader();
+  renderDevices();
+  renderConnection();
+  renderModel();
+  renderAgents();
+  renderRole();
+  renderVoice();
+  renderMcp();
+  renderLogs();
+  renderMixedBanner();
+}
+function renderHeader(){
+  var dev = currentDevice();
+  $("deviceChip").innerHTML = '<span class="status-dot ' + (state.runtime.online===true?"on":(state.runtime.online===false?"err":"")) + '"></span><b>' + esc(dev ? dev.name : "未选择设备") + '</b>';
+  var p = state.settings ? providerInfo() : null;
+  $("modelChip").innerHTML = '<span class="status-dot ' + (state.settings ? "on" : "") + '"></span>' + (state.settings ? esc(p.name) + " · " + esc(state.settings.model.model) : "未配置模型");
+}
+function renderDeviceSelect(){
+  var sel = $("deviceSelect");
+  sel.innerHTML = "";
+  if (!state.devices.length) {
+    var o = document.createElement("option");
+    o.value = ""; o.textContent = "尚未添加设备";
+    sel.appendChild(o);
+    return;
+  }
+  state.devices.forEach(function(d){
+    var o = document.createElement("option");
+    o.value = d.id; o.textContent = d.name;
+    if (d.id === state.currentId) o.selected = true;
+    sel.appendChild(o);
+  });
+}
+function renderDevices(){
+  var grid = $("deviceGrid");
+  grid.innerHTML = "";
+  if (!state.devices.length) {
+    grid.innerHTML = '<div class="empty"><div class="big">🔌</div><h4>还没有接入开发板</h4><p>点击“添加开发板”，填入板子 IP 地址；也可以直接打开带 <span class="mono">?dev=</span> 的分享链接。</p><button class="btn primary" data-action="add-device">添加第一块板子</button></div>';
+    $("shareLink").value = "";
+    return;
+  }
+  state.devices.forEach(function(d){
+    var card = document.createElement("div");
+    card.className = "device-card" + (d.id===state.currentId ? " current" : "");
+    var online = d.id===state.currentId && state.runtime.online===true;
+    card.innerHTML =
+      (d.id===state.currentId ? '<span class="current-flag tag green">当前</span>' : '') +
+      '<div class="name">' + esc(d.name) + '</div>' +
+      '<div class="addr">' + esc(d.addr) + '</div>' +
+      '<div class="meta"><span class="tag ' + (online?"green":"") + '">' + (online?"在线":"未连接") + '</span><span class="tag">' + (d.id===state.currentId ? state.settings.model.model : "独立配置") + '</span></div>' +
+      '<div class="actions">' +
+        '<button class="btn sm ' + (d.id===state.currentId?"primary":"") + '" data-action="switch-device" data-id="' + esc(d.id) + '">' + (d.id===state.currentId?"使用中":"切换到") + '</button>' +
+        '<button class="btn sm" data-action="rename-device" data-id="' + esc(d.id) + '">重命名</button>' +
+        '<button class="btn sm danger" data-action="delete-device" data-id="' + esc(d.id) + '">删除</button>' +
+      '</div>';
+    grid.appendChild(card);
+  });
+  var cur = currentDevice();
+  var shareBase = location.protocol === "file:" ? location.href.split("?")[0].split("#")[0] : (location.origin + location.pathname);
+  $("shareLink").value = cur ? (shareBase + "?dev=" + encodeURIComponent(cur.addr) + "&name=" + encodeURIComponent(cur.name)) : "";
+}
+function renderConnStatus(){
+  var el = $("connStateText");
+  if (!el) return;
+  if (state.runtime.online === true) { el.innerHTML = '<span class="tag green">在线</span>'; }
+  else if (state.runtime.online === false) { el.innerHTML = '<span class="tag orange">未连接</span> ' + esc(state.runtime.error || ""); }
+  else el.textContent = "未检测";
+  $("connLastSeen").textContent = state.runtime.lastSeen ? new Date(state.runtime.lastSeen).toLocaleTimeString() : "—";
+}
+function renderConnectionFields(){
+  if (!state.settings) return;
+  var c = state.settings.connection;
+  $("wifiSsid").value = c.ssid || "";
+  $("wifiPass").value = c.pass || "";
+  $("btName").value = c.btName || "kskbl zdjd";
+  var dev = currentDevice();
+  $("connAddr").value = dev ? dev.addr : "";
+  $("logPort").value = state.settings.deviceInfo.port || "COM8";
+  $("logBaud").value = state.settings.deviceInfo.baud || 115200;
+}
+function renderConnection(){
+  renderConnectionFields();
+  renderConnStatus();
+  if (!$("stateDump").textContent || $("stateDump").textContent === "") {
+    $("stateDump").textContent = "尚未读取。点击“测试连接 / 读取状态”。";
+  }
+}
+function renderModel(){
+  var s = state.settings;
+  var p = providerInfo();
+  $("modelCurrent").innerHTML =
+    '<div class="icon">' + '<span style="width:12px;height:12px;border-radius:50%;background:' + p.color + '"></span>' + '</div>' +
+    '<div><b>当前模型：' + esc(p.name) + ' / ' + esc(s.model.model || "未填写") + '</b><div class="muted">接口：' + esc(s.model.baseUrl || "未填写") + ' · Key：' + (s.model.apiKey ? "已保存" : "未填写") + '</div></div>';
+  var grid = $("providerGrid");
+  grid.innerHTML = "";
+  Object.keys(PROVIDERS).forEach(function(key){
+    var info = PROVIDERS[key];
+    var active = s.model.provider === key;
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "provider" + (active ? " active" : "");
+    btn.setAttribute("data-provider", key);
+    btn.innerHTML = '<div class="p-name"><span class="p-dot" style="background:' + info.color + '"></span>' + esc(info.name) + '</div><div class="p-desc">' + esc(info.desc) + '</div><div class="p-model">' + esc(info.models[0] || "自定义") + '</div>';
+    btn.addEventListener("click", function(){ selectProvider(key); });
+    grid.appendChild(btn);
+  });
+  $("modelName").value = s.model.model || "";
+  $("modelBase").value = s.model.baseUrl || "";
+  $("modelKey").value = s.model.apiKey || "";
+  $("modelTemp").value = s.model.temperature;
+  var dl = $("modelList"); dl.innerHTML = "";
+  (PROVIDERS[s.model.provider] || PROVIDERS.custom).models.forEach(function(m){
+    if (!m) return; var o=document.createElement("option"); o.value=m; dl.appendChild(o);
+  });
+}
+function selectProvider(key){
+  var p = PROVIDERS[key]; if (!p) return;
+  state.settings.model.provider = key;
+  if (!state.settings.model.baseUrl || PROVIDERS[state.settings.model.provider]) {
+    state.settings.model.baseUrl = p.base;
+  }
+  if (p.models[0]) state.settings.model.model = p.models[0];
+  saveSettings();
+  renderModel();
+  renderHeader();
+}
+async function saveModel(){
+  var provider = state.settings.model.provider;
+  var base = $("modelBase").value.trim();
+  var name = $("modelName").value.trim();
+  var key = $("modelKey").value.trim();
+  var temp = Number($("modelTemp").value);
+  if (!name) { toast("请填写模型名称", "warn"); return; }
+  if (!base) { toast("请填写接口地址", "warn"); return; }
+  state.settings.model = {provider:provider, baseUrl:base, model:name, apiKey:key, temperature:isNaN(temp)?0.7:Math.min(2,Math.max(0,temp))};
+  saveSettings();
+  renderHeader(); renderModel();
+  toast("模型配置已保存", "ok");
+  try {
+    var res = await deviceFetch("/api/save", {method:"POST", body:JSON.stringify({model:state.settings.model})}, 6000);
+    if (res.ok) { pushLog("模型配置已下发：" + provider + " / " + name, "ok"); toast("已同步模型到设备", "ok"); }
+    else { pushLog("模型下发失败：HTTP " + res.status, "err"); }
+  } catch(e) {
+    toast("已保存到本机，设备暂未同步：" + e.message, "warn");
+    pushLog("模型下发失败：" + e.message, "err");
+  }
+}
+function renderAgents(){
+  var grid = $("agentGrid");
+  if (!grid) return;
+  grid.innerHTML = "";
+  state.settings.agents.forEach(function(a){
+    var active = a.id === state.settings.currentAgent;
+    var card = document.createElement("div");
+    card.className = "agent-card" + (active ? " current" : "");
+    card.innerHTML =
+      '<div class="agent-top"><div class="agent-avatar">' + esc(a.emoji || "🤖") + '</div><div class="grow"><div class="agent-name">' + esc(a.name) + '</div><div class="small muted">' + (active ? "当前智能体" : "备用") + '</div></div>' + (active ? '<span class="tag green">当前</span>' : '') + '</div>' +
+      '<div class="agent-prompt">' + esc(a.prompt || "（未设置角色提示词）") + '</div>' +
+      '<div class="agent-actions">' +
+        '<button class="btn sm ' + (active?"primary":"") + '" data-action="activate-agent" data-id="' + esc(a.id) + '">' + (active?"使用中":"设为当前") + '</button>' +
+        '<button class="btn sm" data-action="edit-agent" data-id="' + esc(a.id) + '">编辑</button>' +
+        '<button class="btn sm danger" data-action="delete-agent" data-id="' + esc(a.id) + '">删除</button>' +
+      '</div>';
+    grid.appendChild(card);
+  });
+}
+function renderRole(){
+  var sel = $("roleAgent");
+  if (!sel) return;
+  sel.innerHTML = "";
+  state.settings.agents.forEach(function(a){
+    var o=document.createElement("option"); o.value=a.id; o.textContent=a.name;
+    if (a.id===state.settings.currentAgent) o.selected=true;
+    sel.appendChild(o);
+  });
+  var a = currentAgent();
+  $("rolePrompt").value = a ? (a.prompt||"") : "";
+  $("roleHint").textContent = a ? ("当前：" + a.name + " · " + (a.prompt||"").length + " 字") : "";
+}
+function renderVoice(){
+  var sel = $("voiceSelect");
+  if (!sel) return;
+  var available = [];
+  try {
+    if (window.speechSynthesis) {
+      available = window.speechSynthesis.getVoices() || [];
+    }
+  } catch(e) { available = []; }
+  var zh = available.filter(function(v){ return /^zh/i.test(v.lang || "") || /Chinese|中文/i.test(v.name||""); });
+  var options = [];
+  var used = {};
+  VOICE_CATALOG.forEach(function(v){ options.push({id:v.id, name:v.name, desc:v.desc, real:null}); used[v.id]=true; });
+  zh.forEach(function(v){
+    if (used[v.name]) return;
+    options.push({id:v.name, name:v.name, desc:"浏览器 · " + (v.lang||""), real:v.name});
+  });
+  var cur = currentAgent();
+  var curVoice = (cur && cur.voice) || (state.settings.voice && state.settings.voice.id) || "zh-CN-XiaoxiaoNeural";
+  sel.innerHTML = "";
+  options.forEach(function(o){
+    var opt=document.createElement("option"); opt.value=o.id; opt.textContent=o.name + " · " + o.desc;
+    if (o.id===curVoice) opt.selected=true;
+    sel.appendChild(opt);
+  });
+  var info = VOICE_CATALOG.filter(function(v){return v.id===curVoice;})[0];
+  $("voiceNamePreview").textContent = info ? (info.name + " · " + info.desc) : curVoice;
+  $("voiceRate").value = state.settings.voice.rate;
+  $("voicePitch").value = state.settings.voice.pitch;
+  $("rateVal").textContent = Number(state.settings.voice.rate).toFixed(2);
+  $("pitchVal").textContent = Number(state.settings.voice.pitch).toFixed(2);
+  $("voiceSample").value = state.settings.voice.sample || "你好，我是你的语音助手。";
+}
+function previewVoice(){
+  if (!("speechSynthesis" in window)) { toast("当前浏览器不支持语音试听", "err"); return; }
+  window.speechSynthesis.cancel();
+  var text = ($("voiceSample").value || "").trim() || "你好，我是你的语音助手。";
+  var u = new SpeechSynthesisUtterance(text);
+  u.lang = "zh-CN";
+  u.rate = Number($("voiceRate").value) || 1;
+  u.pitch = Number($("voicePitch").value) || 1;
+  var chosen = $("voiceSelect").value;
+  var voices = window.speechSynthesis.getVoices() || [];
+  var match = null;
+  voices.forEach(function(v){ if (v.name === chosen || v.voiceURI === chosen) match = v; });
+  if (!match && voices.length) {
+    for (var i=0;i<voices.length;i++) if (/^zh/i.test(voices[i].lang||"")) { match=voices[i]; break; }
+  }
+  if (match) u.voice = match;
+  u.onend = function(){ $("voiceNamePreview").textContent = "试听结束"; };
+  window.speechSynthesis.speak(u);
+  $("voiceNamePreview").textContent = "正在试听…";
+  toast("正在用浏览器语音试听", "ok");
+}
+function renderMcp(){
+  var list = $("mcpList");
+  if (!list) return;
+  list.innerHTML = "";
+  if (!state.settings.mcp.length) {
+    list.innerHTML = '<div class="empty" style="padding:26px 14px"><div class="big">🧩</div><h4>还没有 MCP 工具</h4><p>添加一个 SSE 或 HTTP MCP 服务，让智能体能查天气、搜网页或控制家居。</p><button class="btn primary" data-action="add-mcp">添加 MCP</button></div>';
+    return;
+  }
+  state.settings.mcp.forEach(function(m){
+    var item = document.createElement("div");
+    item.className = "mcp-item";
+    item.innerHTML =
+      '<div class="mcp-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 12h8M12 8v8"/><rect x="3.5" y="3.5" width="6" height="6" rx="1.5"/><rect x="14.5" y="3.5" width="6" height="6" rx="1.5"/><rect x="3.5" y="14.5" width="6" height="6" rx="1.5"/><rect x="14.5" y="14.5" width="6" height="6" rx="1.5"/></svg></div>' +
+      '<div class="mcp-main"><div class="name">' + esc(m.name) + ' <span class="tag">' + esc(m.transport||"sse") + '</span></div>' +
+      '<div class="url">' + esc(m.url||"（未填写地址）") + '</div>' +
+      (m.desc ? '<div class="desc">' + esc(m.desc) + '</div>' : '') +
+      '<div class="row" style="margin-top:8px"><button class="btn sm" data-action="edit-mcp" data-id="' + esc(m.id) + '">编辑</button><button class="btn sm danger" data-action="delete-mcp" data-id="' + esc(m.id) + '">删除</button></div></div>' +
+      '<label class="switch" title="启用/停用"><input type="checkbox" data-mcp-toggle="' + esc(m.id) + '" ' + (m.enabled!==false?"checked":"") + '><span></span></label>';
+    list.appendChild(item);
+  });
+}
+function renderLogs(){
+  renderLogLines();
+  if (state.settings) {
+    $("logPort").value = state.settings.deviceInfo.port || "COM8";
+    $("logBaud").value = state.settings.deviceInfo.baud || 115200;
+  }
+  updateLogStatus();
+  $("logPauseBtn").textContent = state.log.paused ? "继续" : "暂停";
+}
+function updateLogStatus(extra){
+  var el = $("logStatusText");
+  if (!el) return;
+  if (!currentDevice()) { el.textContent = "未选择设备"; return; }
+  if (state.log.paused) { el.textContent = "已暂停"; return; }
+  var d = currentDevice();
+  el.textContent = (d ? hostOf(d.addr) : "未配置地址") + " · 1.2s 刷新" + (extra ? " · " + extra : "");
+}
+function renderMixedBanner(){
+  $("mixedBanner").classList.toggle("hidden", !hasMixedContent());
+}
+
+/* ---------------- logs polling ---------------- */
+function parseLogs(text, res){
+  var out = {lines:[], next:null};
+  var trimmed = String(text || "").trim();
+  if (!trimmed) return out;
+  if (trimmed.charAt(0) === "{" || trimmed.charAt(0) === "[") {
+    try {
+      var j = JSON.parse(trimmed);
+      if (Array.isArray(j)) { out.lines = j; return out; }
+      out.next = (j.id != null ? j.id : (j.next != null ? j.next : (j.cursor != null ? j.cursor : j.next_id)));
+      var arr = j.lines != null ? j.lines : (j.logs != null ? j.logs : (j.data != null ? j.data : j.log));
+      if (typeof arr === "string") arr = arr.split(/\r?\n/);
+      if (Array.isArray(arr)) out.lines = arr;
+      else if (typeof arr === "string") out.lines = [arr];
+      return out;
+    } catch(e) {}
+  }
+  out.lines = trimmed.split(/\r?\n/);
+  return out;
+}
+async function pollLogs(){
+  if (state.log.paused || state.log.inFlight) return;
+  if (state.page !== "logs") return;
+  var dev = currentDevice();
+  if (!dev || !dev.addr) { updateLogStatus("未配置设备地址"); return; }
+  state.log.inFlight = true;
+  try {
+    var res = await deviceFetch("/api/logs?id=" + encodeURIComponent(state.log.lastId), {method:"GET"}, 4000);
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    var text = await res.text();
+    var parsed = parseLogs(text, res);
+    if (parsed.next != null) state.log.lastId = parsed.next;
+    var added = 0;
+    parsed.lines.forEach(function(line){
+      if (line == null) return;
+      var s = typeof line === "object" ? (line.text || line.line || JSON.stringify(line)) : String(line);
+      if (!s) return;
+      state.log.lines.push({t:nowTime(), text:s, cls:""});
+      added++;
+    });
+    while (state.log.lines.length > 1500) state.log.lines.shift();
+    if (added) {
+      renderLogLines();
+      state.log.errors = 0;
+    }
+    updateLogStatus(added ? ("+" + added + " 行 · id=" + state.log.lastId) : ("id=" + state.log.lastId + " · 无新日志"));
+  } catch(e) {
+    state.log.errors++;
+    updateLogStatus("连接失败：" + e.message);
+    if (state.log.errors === 1 || state.log.errors % 20 === 0) {
+      pushLog("拉取 /api/logs 失败：" + e.message, "err");
+    }
+  } finally {
+    state.log.inFlight = false;
+  }
+}
+function startLogPolling(){
+  stopLogPolling();
+  if (state.page !== "logs" || state.log.paused) return;
+  pollLogs();
+  state.log.timer = setInterval(pollLogs, 1200);
+}
+function stopLogPolling(){
+  if (state.log.timer) { clearInterval(state.log.timer); state.log.timer = null; }
+}
+
+/* ---------------- navigation ---------------- */
+function switchPage(tab){
+  if (!PAGES[tab]) tab = "devices";
+  state.page = tab;
+  document.querySelectorAll(".page").forEach(function(p){ p.classList.toggle("active", p.id === "page-" + tab); });
+  document.querySelectorAll(".nav-btn").forEach(function(b){ b.classList.toggle("active", b.getAttribute("data-tab") === tab); });
+  $("pageTitle").textContent = PAGES[tab].title;
+  $("pageSub").textContent = PAGES[tab].sub;
+  $("crumbPage").textContent = PAGES[tab].title;
+  if (tab === "logs") { renderLogs(); startLogPolling(); } else { stopLogPolling(); }
+  window.scrollTo({top:0, behavior:"smooth"});
+  try { history.replaceState(null, "", location.pathname + location.search + "#" + tab); } catch(e) {}
+}
+function switchDevice(id){
+  if (id === state.currentId) return;
+  stopLogPolling();
+  state.currentId = id;
+  loadCurrentSettings();
+  state.runtime = {online:null, lastSeen:0, error:""};
+  state.log = {lastId:0, lines:[], paused:false, timer:null, inFlight:false, errors:0};
+  saveDevices();
+  renderAll();
+  if (state.settings) {
+    $("stateDump").textContent = "尚未读取。点击“测试连接 / 读取状态”。";
+  }
+  if (state.page === "logs") startLogPolling();
+}
+
+/* ---------------- modals ---------------- */
+function openModal(opts){
+  var root = $("modalRoot");
+  root.innerHTML = '<div class="modal-mask"><div class="modal" role="dialog" aria-modal="true">' +
+    '<div class="modal-head"><h3>' + esc(opts.title) + '</h3><button class="x" type="button" data-modal-close aria-label="关闭">×</button></div>' +
+    '<form id="modalForm"><div class="modal-body">' + opts.body + '</div>' +
+    '<div class="modal-foot"><button class="btn" type="button" data-modal-close>取消</button><button class="btn primary" type="submit">' + esc(opts.submitText || "保存") + '</button></div></form>' +
+    '</div></div>';
+  modalSubmit = opts.onSubmit;
+  document.body.style.overflow = "hidden";
+  var form = $("modalForm");
+  form.addEventListener("submit", async function(e){
+    e.preventDefault();
+    if (!modalSubmit) return;
+    var fd = new FormData(form);
+    try {
+      var r = await modalSubmit(fd);
+      if (r !== false) closeModal();
+    } catch(err) { toast(err.message || "操作失败", "err"); }
+  });
+  root.querySelectorAll("[data-modal-close]").forEach(function(b){ b.addEventListener("click", closeModal); });
+  root.querySelector(".modal-mask").addEventListener("click", function(e){ if (e.target === this) closeModal(); });
+  var first = form.querySelector("input,textarea,select"); if (first) setTimeout(function(){ first.focus(); }, 40);
+}
+function closeModal(){
+  $("modalRoot").innerHTML = "";
+  document.body.style.overflow = "";
+  modalSubmit = null;
+}
+function openDeviceModal(mode, dev){
+  var isEdit = mode === "edit";
+  openModal({
+    title: isEdit ? "重命名开发板" : "添加开发板",
+    submitText: isEdit ? "保存名称" : "添加并切换",
+    body:
+      (isEdit ? '' : '<div class="field"><label>设备名称</label><input name="name" type="text" placeholder="客厅音箱" value="我的 ESP32-S31" required maxlength="40"></div>') +
+      (isEdit ? '<div class="field"><label>设备名称</label><input name="name" type="text" value="' + esc(dev.name) + '" required maxlength="40"></div>' : '<div class="field"><label>设备地址</label><input name="addr" type="text" inputmode="url" placeholder="http://192.168.1.50" required><span class="hint">IP 或 http://IP；端口不是 80 时写成 http://IP:端口。</span></div>'),
+    onSubmit: async function(fd){
+      var name = String(fd.get("name") || "").trim();
+      if (!name) { toast("名称不能为空", "warn"); return false; }
+      if (isEdit) {
+        dev.name = name; saveDevices(); renderAll(); toast("已重命名", "ok"); return;
+      }
+      var addr = normalizeAddr(fd.get("addr"));
+      if (!addr) { toast("地址不能为空", "warn"); return false; }
+      var exist = state.devices.filter(function(d){ return d.addr === addr; })[0];
+      if (exist) {
+        exist.name = name; state.currentId = exist.id; saveDevices(); loadCurrentSettings(); renderAll();
+        toast("这个地址已存在，已切换到该设备", "warn"); return;
+      }
+      var d = {id:uid("dev_"), name:name, addr:addr, createdAt:Date.now()};
+      state.devices.push(d); state.currentId = d.id; loadCurrentSettings(); saveDevices(); renderAll();
+      toast("已添加并切换到 " + name, "ok");
+      fetchState(false);
+    }
+  });
+}
+function openAgentModal(agent){
+  var isEdit = !!agent;
+  var a = agent || {name:"", emoji:"🤖", prompt:""};
+  openModal({
+    title: isEdit ? "编辑智能体" : "新建智能体",
+    body:
+      '<div class="grid grid-2"><div class="field"><label>名称</label><input name="name" type="text" value="' + esc(a.name) + '" placeholder="小智" required maxlength="30"></div>' +
+      '<div class="field"><label>头像（Emoji）</label><input name="emoji" type="text" value="' + esc(a.emoji||"🤖") + '" maxlength="4" placeholder="🤖"></div></div>' +
+      '<div class="field"><label>角色提示词</label><textarea name="prompt" placeholder="你是……">' + esc(a.prompt||"") + '</textarea></div>',
+    onSubmit: async function(fd){
+      var name = String(fd.get("name")||"").trim();
+      if (!name) { toast("名称不能为空", "warn"); return false; }
+      if (isEdit) {
+        a.name = name; a.emoji = String(fd.get("emoji")||"🤖"); a.prompt = String(fd.get("prompt")||"");
+      } else {
+        var na = {id:uid("ag_"), name:name, emoji:String(fd.get("emoji")||"🤖"), prompt:String(fd.get("prompt")||""), voice:"zh-CN-XiaoxiaoNeural"};
+        state.settings.agents.push(na);
+      }
+      saveSettings(); renderAll(); toast(isEdit?"智能体已保存":"已新建智能体", "ok");
+    }
+  });
+}
+function openMcpModal(item){
+  var isEdit = !!item;
+  var m = item || {name:"", url:"", transport:"sse", desc:"", enabled:true};
+  openModal({
+    title: isEdit ? "编辑 MCP 服务" : "添加 MCP 服务",
+    body:
+      '<div class="field"><label>名称</label><input name="name" type="text" value="' + esc(m.name) + '" placeholder="天气工具" required maxlength="40"></div>' +
+      '<div class="field"><label>服务地址 / 命令</label><input name="url" type="text" value="' + esc(m.url) + '" placeholder="https://example.com/mcp" required></div>' +
+      '<div class="field"><label>传输方式</label><select name="transport"><option value="sse"' + (m.transport==="sse"?" selected":"") + '>SSE</option><option value="http"' + (m.transport==="http"?" selected":"") + '>HTTP</option><option value="stdio"' + (m.transport==="stdio"?" selected":"") + '>stdio（本机）</option></select></div>' +
+      '<div class="field"><label>说明</label><input name="desc" type="text" value="' + esc(m.desc) + '" placeholder="可选"></div>',
+    onSubmit: async function(fd){
+      var name = String(fd.get("name")||"").trim();
+      var url = String(fd.get("url")||"").trim();
+      if (!name || !url) { toast("名称和地址都要填", "warn"); return false; }
+      if (isEdit) { m.name=name; m.url=url; m.transport=fd.get("transport"); m.desc=String(fd.get("desc")||""); }
+      else state.settings.mcp.push({id:uid("mcp_"), name:name, url:url, transport:fd.get("transport"), desc:String(fd.get("desc")||""), enabled:true});
+      saveSettings(); renderMcp(); toast(isEdit?"MCP 已保存":"已添加 MCP", "ok");
+    }
+  });
+}
+
+/* ---------------- events ---------------- */
+document.addEventListener("click", function(e){
+  var tabBtn = e.target.closest("[data-tab]");
+  if (tabBtn) { switchPage(tabBtn.getAttribute("data-tab")); return; }
+  var prov = e.target.closest("[data-provider]");
+  if (prov) { selectProvider(prov.getAttribute("data-provider")); return; }
+  var act = e.target.closest("[data-action]");
+  if (!act) return;
+  var action = act.getAttribute("data-action");
+  var id = act.getAttribute("data-id");
+  if (action === "add-device") openDeviceModal("add");
+  else if (action === "rename-device") {
+    var d = state.devices.filter(function(x){return x.id===id;})[0]; if (d) openDeviceModal("edit", d);
+  }
+  else if (action === "delete-device") {
+    var del = state.devices.filter(function(x){return x.id===id;})[0];
+    if (!del) return;
+    if (!confirm("删除设备“" + del.name + "”？它的本地配置也会删除。")) return;
+    state.devices = state.devices.filter(function(x){return x.id!==id;});
+    try { localStorage.removeItem(LS.prefix + id + LS.suffix); } catch(e) {}
+    if (state.currentId === id) { state.currentId = state.devices.length ? state.devices[0].id : null; loadCurrentSettings(); }
+    saveDevices(); renderAll(); toast("已删除设备", "ok");
+  }
+  else if (action === "switch-device") switchDevice(id);
+  else if (action === "copy-share") {
+    var v = $("shareLink").value;
+    if (!v) { toast("先添加设备", "warn"); return; }
+    copyText(v, "已复制分享链接");
+  }
+  else if (action === "test-device") testConnection();
+  else if (action === "save-connection") saveConnection();
+  else if (action === "open-logs") switchPage("logs");
+  else if (action === "save-model") saveModel();
+  else if (action === "test-model") {
+    var p = providerInfo(); toast("当前：" + p.name + " / " + state.settings.model.model + "，接口 " + (state.settings.model.baseUrl||"未填写"), "ok");
+  }
+  else if (action === "add-agent") openAgentModal(null);
+  else if (action === "edit-agent") {
+    var a = state.settings.agents.filter(function(x){return x.id===id;})[0]; if (a) openAgentModal(a);
+  }
+  else if (action === "delete-agent") {
+    var da = state.settings.agents.filter(function(x){return x.id===id;})[0];
+    if (!da || state.settings.agents.length <= 1) { toast("至少保留一个智能体", "warn"); return; }
+    if (!confirm("删除智能体“" + da.name + "”？")) return;
+    state.settings.agents = state.settings.agents.filter(function(x){return x.id!==id;});
+    if (state.settings.currentAgent === id) state.settings.currentAgent = state.settings.agents[0].id;
+    saveSettings(); renderAll(); toast("已删除智能体", "ok");
+  }
+  else if (action === "activate-agent") {
+    state.settings.currentAgent = id; saveSettings(); renderAll(); toast("已切换当前智能体", "ok");
+  }
+  else if (action === "save-role") {
+    var ra = currentAgent(); if (!ra) return;
+    ra.prompt = $("rolePrompt").value;
+    saveSettings(); renderAll(); toast("角色提示词已保存", "ok");
+  }
+  else if (action === "reset-role") {
+    if (!confirm("恢复默认提示词？")) return;
+    var def = defaultSettings().agents[0].prompt;
+    $("rolePrompt").value = def;
+    var ra2 = currentAgent(); if (ra2) ra2.prompt = def;
+    saveSettings(); renderRole(); toast("已恢复默认提示词", "ok");
+  }
+  else if (action === "save-voice") {
+    var va = currentAgent(); if (!va) return;
+    va.voice = $("voiceSelect").value;
+    state.settings.voice.rate = Number($("voiceRate").value);
+    state.settings.voice.pitch = Number($("voicePitch").value);
+    state.settings.voice.sample = $("voiceSample").value;
+    saveSettings(); renderAll(); toast("音色已保存", "ok");
+  }
+  else if (action === "preview-voice") previewVoice();
+  else if (action === "stop-voice") { if (window.speechSynthesis) window.speechSynthesis.cancel(); toast("已停止试听", "ok"); }
+  else if (action === "add-mcp") openMcpModal(null);
+  else if (action === "edit-mcp") {
+    var m = state.settings.mcp.filter(function(x){return x.id===id;})[0]; if (m) openMcpModal(m);
+  }
+  else if (action === "delete-mcp") {
+    if (!confirm("删除这个 MCP 服务？")) return;
+    state.settings.mcp = state.settings.mcp.filter(function(x){return x.id!==id;});
+    saveSettings(); renderMcp(); toast("已删除 MCP", "ok");
+  }
+  else if (action === "log-pause") {
+    state.log.paused = !state.log.paused;
+    $("logPauseBtn").textContent = state.log.paused ? "继续" : "暂停";
+    if (state.log.paused) { stopLogPolling(); updateLogStatus(); }
+    else { startLogPolling(); toast("继续拉取日志", "ok"); }
+  }
+  else if (action === "log-clear") {
+    state.log.lines = []; renderLogLines(); updateLogStatus("已清空显示");
+  }
+  else if (action === "log-copy") {
+    var txt = state.log.lines.map(function(l){return "[" + l.t + "] " + l.text;}).join("\n");
+    if (!txt) { toast("没有可复制的日志", "warn"); return; }
+    copyText(txt, "日志已复制");
+  }
+  else if (action === "dismiss-banner") $("mixedBanner").classList.add("hidden");
+});
+
+document.addEventListener("change", function(e){
+  if (e.target.id === "deviceSelect") switchDevice(e.target.value);
+  if (e.target.id === "roleAgent") {
+    state.settings.currentAgent = e.target.value; saveSettings(); renderRole(); renderAgents(); renderVoice();
+  }
+  if (e.target.id === "voiceSelect") {
+    var a = currentAgent(); if (a) { a.voice = e.target.value; saveSettings(); }
+    var info = VOICE_CATALOG.filter(function(v){return v.id===e.target.value;})[0];
+    $("voiceNamePreview").textContent = info ? (info.name + " · " + info.desc) : e.target.value;
+  }
+  if (e.target.id === "voiceRate") { $("rateVal").textContent = Number(e.target.value).toFixed(2); }
+  if (e.target.id === "voicePitch") { $("pitchVal").textContent = Number(e.target.value).toFixed(2); }
+  if (e.target.id === "logPort" || e.target.id === "logBaud") {
+    state.settings.deviceInfo.port = $("logPort").value || "COM8";
+    state.settings.deviceInfo.baud = Number($("logBaud").value) || 115200;
+    saveSettings(); updateLogStatus();
+  }
+  if (e.target.getAttribute && e.target.getAttribute("data-mcp-toggle")) {
+    var mid = e.target.getAttribute("data-mcp-toggle");
+    var mm = state.settings.mcp.filter(function(x){return x.id===mid;})[0];
+    if (mm) { mm.enabled = e.target.checked; saveSettings(); toast(mm.enabled?"MCP 已启用":"MCP 已停用", "ok"); }
+  }
+});
+document.addEventListener("input", function(e){
+  if (e.target.id === "voiceRate") $("rateVal").textContent = Number(e.target.value).toFixed(2);
+  if (e.target.id === "voicePitch") $("pitchVal").textContent = Number(e.target.value).toFixed(2);
+});
+
+/* ---------------- init ---------------- */
+function init(){
+  loadStore();
+  var params = new URLSearchParams(location.search);
+  var shareDev = params.get("dev");
+  var shareName = params.get("name");
+  if (shareDev) {
+    var addr = normalizeAddr(shareDev);
+    var name = (shareName || "").trim() || ("开发板 " + hostOf(addr));
+    var exist = state.devices.filter(function(d){return d.addr===addr;})[0];
+    if (exist) {
+      if (shareName) { exist.name = name; }
+      state.currentId = exist.id;
+    } else {
+      var d = {id:uid("dev_"), name:name, addr:addr, createdAt:Date.now()};
+      state.devices.push(d); state.currentId = d.id;
+    }
+    saveDevices(); loadCurrentSettings();
+    setTimeout(function(){ toast("已自动登记分享的设备：" + name, "ok"); }, 300);
+  }
+  if (!state.settings) state.settings = defaultSettings();
+  renderAll();
+  var hash = (location.hash || "").replace("#","");
+  switchPage(PAGES[hash] ? hash : "devices");
+  if (window.speechSynthesis) {
+    window.speechSynthesis.onvoiceschanged = function(){ renderVoice(); };
+  }
+  if (currentDevice()) {
+    setTimeout(function(){ fetchState(false); }, 600);
+  }
+}
+document.addEventListener("DOMContentLoaded", init);
+})();
+</script>
+</body>
+</html>
