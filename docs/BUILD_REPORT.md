@@ -26,8 +26,8 @@ Smallest app partition is 0x400000 bytes.
 ```
 
 - 应用固件：`build\kskbl_tts.bin`，1,689,840 字节（首次构建）
-- 最终固件（含保存失败处理修正）：`firmware\kskbl_tts.bin`，1,689,872 字节
-- SHA256：`15D91FD965B4543C4EF92D2FDCBEAA92036B71FC36C6CE85FDE1A07E2C72F26D`
+- 最终固件（含保存失败处理、配置命令队列）：`firmware\kskbl_tts.bin`，1,690,304 字节
+- SHA256：`AF9B365B3D5B477F876F462BFC1DE8917E2EE686102CE351D0D21E502D414E2C`
 - 编译器告警：0（只有 IDF 自身 Kconfig 的若干 NOTE，与本工程无关）
 
 ## 2. 构建过程中真实遇到的错误（原文）
@@ -100,3 +100,5 @@ python tools\tts_probe.py 你好 --wav
 - TTS：`format=pcm`，24kHz/16bit 单声道；边收边推 I2S，不缓存整段音频
 - Key/Wi-Fi：只存 NVS（命名空间 `lcfg`），源码和 git 中无任何真实凭据
 - 普通中文与 `#` 命令分流；命令结果走 Notify，所有步骤走中文串口日志
+- 配置命令先入 4 深度队列，由独立 `ble_cmd` 任务处理，避免在 NimBLE host
+  回调里做 NVS 提交 / Wi-Fi 重连导致连接卡顿

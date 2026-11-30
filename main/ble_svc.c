@@ -18,6 +18,7 @@
 #include <string.h>
 
 #include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
 #include "freertos/task.h"
 
 #include "esp_log.h"
@@ -61,6 +62,12 @@ static uint16_t s_notify_val_handle;
 static bool     s_notify_enabled;
 static uint8_t  s_own_addr_type;
 static uint16_t s_mtu = 23;
+
+/* 配置命令不在 BLE 协议栈回调里直接执行：
+ * esp_wifi_connect()/NVS commit 都可能阻塞几十毫秒，放在 host 任务里会拖慢甚至断开连接。
+ * 这里只做一次内存拷贝，真正的处理交给 cmd_task。 */
+#define CMD_MAX         320
+static QueueHandle_t s_cmd_q;
 
 static int  ble_gatt_access(uint16_t conn_handle, uint16_t attr_handle,
                             struct ble_gatt_access_ctxt *ctxt, void *arg);
@@ -295,6 +302,19 @@ static void handle_command(char *cmd)
     notify_fmt("未知命令:%s", cmd);
 }
 
+/* 串行处理配置命令，避免在 NimBLE host 任务里做 NVS/Wi-Fi 的阻塞操作 */
+static void cmd_task(void *arg)
+{
+    (void)arg;
+    char cmd[CMD_MAX];
+    for (;;) {
+        if (xQueueReceive(s_cmd_q, cmd, portMAX_DELAY) == pdTRUE) {
+            cmd[CMD_MAX - 1] = '\0';
+            handle_command(cmd);
+        }
+    }
+}
+
 /* ------------------------------------------------------------------ */
 /* GATT 写回调                                                         */
 /* ------------------------------------------------------------------ */
@@ -327,7 +347,14 @@ static int ble_gatt_access(uint16_t conn_handle, uint16_t attr_handle,
     buf[len] = '\0';
 
     if (buf[0] == '#') {
-        handle_command(buf);
+        if (len >= CMD_MAX) {
+            ble_svc_notify("命令太长");
+            return 0;
+        }
+        if (s_cmd_q == NULL || xQueueSend(s_cmd_q, buf, 0) != pdTRUE) {
+            ESP_LOGW(TAG, "【蓝牙】命令队列已满，丢弃：%.32s", buf);
+            ble_svc_notify("命令太频繁,请稍后再试");
+        }
         return 0;
     }
 
@@ -510,6 +537,16 @@ esp_err_t ble_svc_init(void)
     }
 
     ESP_LOGI(TAG, "【蓝牙】GATT 就绪：6a400001/0002/0003-b5a3-f393-e0a9-e50e24dcca9e");
+
+    /* 配置命令的处理任务：只创建一次 */
+    if (s_cmd_q == NULL) {
+        s_cmd_q = xQueueCreate(4, CMD_MAX);
+        if (s_cmd_q == NULL ||
+            xTaskCreate(cmd_task, "ble_cmd", 4096, NULL, 4, NULL) != pdPASS) {
+            ESP_LOGE(TAG, "【错误】创建配置命令任务失败");
+            return ESP_ERR_NO_MEM;
+        }
+    }
     return ESP_OK;
 }
 
