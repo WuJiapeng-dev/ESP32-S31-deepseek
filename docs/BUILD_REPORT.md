@@ -74,22 +74,65 @@ python tools\tts_probe.py 你好 --wav
 
 确认能生成 `tts_probe.pcm/.wav`，再烧板子，把变量缩小到 BLE/I2S。
 
-## 4. 硬件验收状态（未完成，原因写明）
+## 4. 烧录与上板启动记录
 
-本次执行环境里 **没有检测到开发板的 CH343 串口**：
-`[System.IO.Ports.SerialPort]::GetPortNames()` 只返回 `COM1`，
-`pnputil /enum-devices /connected /class Ports` 只有主板原生 COM1，
-没有 `USB-Enhanced-SERIAL CH343`。因此以下项目**无法在本机实测**：
+开发板接入后，COM8 出现（`USB-Enhanced-SERIAL CH343`）。由于 `idf.py` 的
+asyncio 管道在沙箱下会失败，烧录直接用 esptool（同一个 IDF 环境的 Python）：
+
+```bat
+python -m esptool --chip esp32s31 -p COM8 -b 460800 ^
+  --before default-reset --after hard-reset --no-stub write-flash ^
+  --flash-mode dio --flash-size 16MB --flash-freq 80m ^
+  0x2000 build\bootloader\bootloader.bin ^
+  0x8000 build\partition_table\partition-table.bin ^
+  0x10000 build\kskbl_tts.bin
+```
+
+结果：
+
+```
+Wrote 1690304 bytes at 0x00010000 in 50.6 seconds (267.1 kbit/s).
+Verifying written data...
+Hash of data verified.
+Hard resetting via RTS pin...
+```
+
+复位后串口 115200 抓到关键日志：
+
+```
+I (426) main:  ESP32-S31 语音播报模块启动
+I (476) cfg: 配置已载入：Wi-Fi=<已配置> Key=(已设置) 音色=stella
+I (486) audio: MAX98357 SD=GPIO37 已拉高（功放使能）
+I (486) audio: I2S 就绪: BCLK=GPIO57 LRC=GPIO56 DIN=GPIO38, 24000 Hz 16bit 立体声
+I (896) ble: 【蓝牙】GATT 就绪：6a400001/0002/0003-b5a3-f393-e0a9-e50e24dcca9e
+I (906) ble: 【蓝牙】协议栈同步完成
+I (916) ble: 【蓝牙】正在广播，设备名 "kskbl zdjd"
+I (926) main: 【就绪】手机搜索 BLE 名称 "kskbl zdjd" 并连接
+I (2166) wifi: 【网络】已连接 <SSID>，IP 192.168.1.110
+```
+
+说明：
+
+- 固件已正常启动，I2S/MAX98357 初始化、SD 拉高均成功
+- Wi-Fi 自动连上（板子 NVS 里保留了上一版固件写入的 SSID 和 API Key，
+  命名空间同为 `lcfg`，所以这次免配置）
+- BLE 已进入广播，广播名就是 `kskbl zdjd`
+- 第一次连接 Wi-Fi 曾报原因码 36 后自动重试成功，说明断线重连逻辑有效
+
+### 仍未实测的一项
+
+本机没有蓝牙射频（只有 Microsoft 的虚拟 BLE 枚举设备，`bthserv` 未运行），
+无法代替手机做 GATT 连接、写特征和收 Notify。因此：
 
 | 验收项 | 状态 |
 |---|---|
-| 1. 上电广播 `kskbl zdjd`，手机能搜到连上 | 代码就绪，未上板实测 |
-| 2. 手机发“你好”，喇叭念出；换任意中文也能念 | 代码就绪，未上板实测 |
-| 3. 串口中文打印每一步 | 代码就绪，未上板实测 |
+| 1. 上电广播 `kskbl zdjd`，手机能搜到连上 | 串口已确认在广播；手机连接未实测 |
+| 2. 手机发“你好”，喇叭念出；换任意中文也能念 | 未实测（缺 BLE 主机）；Wi-Fi/Key 已就绪 |
+| 3. 串口中文打印每一步 | ✅ 已上板验证（启动/网络/BLE 日志为实拍） |
 | 4. 能编译出 .bin | ✅ 已通过（见上） |
 
-板子接上后按 README 第 5 节操作即可完成 1~3；先用 `#test` 排除硬件，
-再配 Wi-Fi/Key 验证 TTS。
+请用手机 BLE 调试助手完成第 1、2 项；若喇叭不响，先发 `#test` 区分
+“I2S/功放问题”还是“TTS/Key 问题”。
 
 ## 5. 关键实现核对
 

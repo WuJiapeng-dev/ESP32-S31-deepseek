@@ -17,3 +17,6 @@ tts_probe.pcm
 
 # 构建日志（体积大，不入库）
 build_log*.txt
+
+# 串口抓包（含本机 SSID，不入库）
+boot_log.txt

@@ -227,10 +227,13 @@ main/
 
 ## 8. 当前验证边界（诚实说明）
 
-- **软件**：工程可在 ESP-IDF v6.1.0 + `esp32s31` 下编译出 `.bin`（见仓库 `firmware/` 与构建日志）。
-- **硬件**：需要板子通过 CH343 接到电脑、手机安装 BLE 调试助手、以及一个可用的 DeepSeek API Key，
-  才能完成“手机发你好→喇叭念出”的整链验收。这些外部条件不具备时，代码只能验证到编译与广播逻辑。
-- **Key**：仓库里没有任何真实 Key；`#key` 写入的是板子 NVS。
+- **软件**：工程可在 ESP-IDF v6.1.0 + `esp32s31` 下编译出 `.bin`（见 `firmware/`）。
+- **上板**：已通过 COM8 烧录成功（`Hash of data verified`），串口确认固件启动、
+  Wi-Fi 自动连接、MAX98357 SD 拉高、BLE 正在广播 `kskbl zdjd`。
+- **手机端**：本机没有蓝牙射频，无法代替手机做 GATT 连接/写特征/收 Notify；
+  “手机发你好→喇叭念出”需你用手机 BLE 调试助手完成。
+- **Key**：仓库里没有任何真实 Key；板子 NVS 中如已有旧 Key 可直接复用，
+  否则用 `#key` 写入。详见 [docs/BUILD_REPORT.md](docs/BUILD_REPORT.md)。
 
 ---
 
