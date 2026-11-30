@@ -1,0 +1,19 @@
+# 构建产物
+build/
+sdkconfig.old
+*.map
+*.elf
+
+# Python 缓存 / 临时测试文件
+__pycache__/
+*.pyc
+*.pcm
+*.wav
+tts_probe.pcm
+
+# 编辑器
+.vscode/
+.idea/
+
+# 构建日志（体积大，不入库）
+build_log*.txt
