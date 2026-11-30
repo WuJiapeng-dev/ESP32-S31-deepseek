@@ -81,6 +81,25 @@ static esp_err_t run_command(char *line)
         return err;
     }
 
+    if (strncmp(line, "#auto", 5) == 0) {
+        char *arg = line + 5;
+        while (*arg == ' ' || *arg == '\t') {
+            arg++;
+        }
+        bool on;
+        if (strcmp(arg, "off") == 0) {
+            on = false;
+        } else if (strcmp(arg, "on") == 0 || *arg == '\0') {
+            on = true;
+        } else {
+            ESP_LOGW(TAG, "【自动】用法：#auto on / #auto off");
+            return ESP_ERR_INVALID_ARG;
+        }
+        voice_auto_set(on);
+        ESP_LOGI(TAG, "【自动】自动对话%s", on ? "已开启" : "已暂停");
+        return ESP_OK;
+    }
+
     if (strcmp(line, "#talk") == 0) {
         ESP_LOGI(TAG, "【语音】开始 3 秒录音对话");
         return voice_start_talk(3);

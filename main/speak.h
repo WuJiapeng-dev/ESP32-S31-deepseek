@@ -21,3 +21,6 @@ void speak_reload_cfg(void);
 
 /* 当前是否正在合成/播放 */
 bool speak_busy(void);
+
+/* 同步播报一句：等 TTS、等 I2S 播完才返回（自动对话循环用） */
+void speak_say_blocking(const char *text);

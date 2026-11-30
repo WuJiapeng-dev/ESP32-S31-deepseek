@@ -210,6 +210,22 @@ static void handle_command(char *cmd)
         return;
     }
 
+    if (strncmp(cmd, "#auto", 5) == 0) {
+        char *arg = skip_spaces(cmd + 5);
+        bool on;
+        if (strcmp(arg, "off") == 0) {
+            on = false;
+        } else if (strcmp(arg, "on") == 0 || *arg == '\0') {
+            on = true;
+        } else {
+            ble_svc_notify("用法:#auto on/off");
+            return;
+        }
+        voice_auto_set(on);
+        notify_fmt("自动对话%s", on ? "已开启" : "已暂停");
+        return;
+    }
+
     if (strcmp(cmd, "#talk") == 0) {
         ESP_LOGI(TAG, "【语音】手机触发 3 秒录音对话");
         ble_svc_notify("开始录音3秒");

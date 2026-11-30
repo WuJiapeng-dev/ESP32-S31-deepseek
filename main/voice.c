@@ -30,8 +30,13 @@
 #include "cfg_store.h"
 #include "mic.h"
 #include "speak.h"
+#include "wifi_sta.h"
 
 static const char *TAG = "voice";
+
+static volatile bool s_pipeline_busy;     /* 正在录音/识别/播报，自动监听暂停 */
+static volatile bool s_auto_on = true;    /* 上电默认自动对话 */
+static TaskHandle_t  s_auto_task;
 
 #define ASR_URL         "https://api.deepseek.com/v1/tools/asr"
 #define CHAT_URL        "https://api.deepseek.com/chat/completions"
@@ -337,16 +342,14 @@ static esp_err_t chat_ask(const char *api_key, const char *question,
 }
 
 /* ------------------------------ 对外 ------------------------------ */
-static void talk_task(void *arg)
+static void talk_run(int seconds)
 {
-    int seconds = (int)(intptr_t)arg;
     size_t samples = (size_t)VOICE_RATE * (size_t)seconds;
     size_t pcm_bytes = samples * sizeof(int16_t);
     uint8_t *wav = heap_caps_malloc(44 + pcm_bytes, MALLOC_CAP_8BIT);
     if (wav == NULL) {
         ESP_LOGE(TAG, "【语音】内存不足，录不了 %d 秒", seconds);
         ble_svc_notify("【错误】内存不足");
-        vTaskDelete(NULL);
         return;
     }
 
@@ -354,7 +357,6 @@ static void talk_task(void *arg)
     ble_svc_notify("正在听...");
     if (mic_record((int16_t *)(wav + 44), samples) != ESP_OK) {
         free(wav);
-        vTaskDelete(NULL);
         return;
     }
     wav_header(wav, (uint32_t)pcm_bytes);
@@ -364,7 +366,6 @@ static void talk_task(void *arg)
     if (cfg_load(&cfg) != ESP_OK || cfg.api_key[0] == '\0') {
         ESP_LOGE(TAG, "【语音】没有 API Key");
         free(wav);
-        vTaskDelete(NULL);
         return;
     }
 
@@ -373,14 +374,12 @@ static void talk_task(void *arg)
         ESP_LOGE(TAG, "【语音】识别失败");
         ble_svc_notify("【错误】识别失败");
         free(wav);
-        vTaskDelete(NULL);
         return;
     }
     free(wav);
     ESP_LOGI(TAG, "【语音】识别到：%s", text);
     if (text[0] == '\0') {
         ble_svc_notify("没听清");
-        vTaskDelete(NULL);
         return;
     }
     ble_svc_notify("听到");
@@ -389,13 +388,210 @@ static void talk_task(void *arg)
     if (chat_ask(cfg.api_key, text, reply, sizeof(reply)) != ESP_OK) {
         ESP_LOGE(TAG, "【语音】对话失败");
         ble_svc_notify("【错误】对话失败");
-        vTaskDelete(NULL);
         return;
     }
     ESP_LOGI(TAG, "【语音】回答：%s", reply);
     ble_svc_notify("回答");
-    speak_feed((const uint8_t *)reply, strlen(reply));
+    speak_say_blocking(reply);
+}
+
+static void talk_task(void *arg)
+{
+    s_pipeline_busy = true;
+    talk_run((int)(intptr_t)arg);
+    s_pipeline_busy = false;
     vTaskDelete(NULL);
+}
+
+/* ------------------------- 自动对话（VAD） ------------------------- */
+#define AUTO_FRAME         320          /* 20ms @16k */
+#define AUTO_MAX_SAMPLES   (VOICE_RATE * 3)
+#define AUTO_PREROLL       10           /* 200ms 预录，避免吃掉开头 */
+
+static int frame_mean_abs(const int16_t *p, int n)
+{
+    int64_t sum = 0;
+    for (int i = 0; i < n; i++) {
+        int v = p[i];
+        sum += (v < 0) ? -v : v;
+    }
+    return (int)(sum / n);
+}
+
+/* 把一段 PCM 送 ASR -> 对话 -> 同步播报 */
+static void process_pcm(uint8_t *wav, size_t pcm_bytes)
+{
+    wav_header(wav, (uint32_t)pcm_bytes);
+    app_cfg_t cfg;
+    if (cfg_load(&cfg) != ESP_OK || cfg.api_key[0] == '\0') {
+        ESP_LOGE(TAG, "【自动】没有 API Key");
+        return;
+    }
+
+    char text[512] = {0};
+    if (asr_upload(wav, 44 + pcm_bytes, cfg.api_key, text, sizeof(text)) != ESP_OK) {
+        ESP_LOGE(TAG, "【自动】识别失败");
+        return;
+    }
+    ESP_LOGI(TAG, "【自动】识别到：%s", text);
+    if (text[0] == '\0') {
+        return;
+    }
+    ble_svc_notify("听到");
+
+    char reply[REPLY_MAX] = {0};
+    if (chat_ask(cfg.api_key, text, reply, sizeof(reply)) != ESP_OK) {
+        ESP_LOGE(TAG, "【自动】对话失败");
+        return;
+    }
+    ESP_LOGI(TAG, "【自动】回答：%s", reply);
+    ble_svc_notify("回答");
+    speak_say_blocking(reply);
+}
+
+static void auto_task(void *arg)
+{
+    (void)arg;
+
+    while (!wifi_sta_connected()) {
+        vTaskDelay(pdMS_TO_TICKS(500));
+    }
+    vTaskDelay(pdMS_TO_TICKS(1500));
+
+    uint8_t *wav = heap_caps_malloc(44 + AUTO_MAX_SAMPLES * sizeof(int16_t), MALLOC_CAP_8BIT);
+    int16_t *ring = malloc(AUTO_PREROLL * AUTO_FRAME * sizeof(int16_t));
+    int16_t *frame = malloc(AUTO_FRAME * sizeof(int16_t));
+    if (wav == NULL || ring == NULL || frame == NULL) {
+        ESP_LOGE(TAG, "【自动】内存不足，自动对话未启动（wav=%p ring=%p frame=%p）",
+                 wav, ring, frame);
+        free(wav);
+        free(ring);
+        free(frame);
+        vTaskDelete(NULL);
+        return;
+    }
+    int16_t *pcm = (int16_t *)(wav + 44);
+
+    /* 先测 0.5 秒环境噪声，定一个自适应阈值 */
+    int64_t sum = 0;
+    for (int i = 0; i < 25; i++) {
+        if (mic_record(frame, AUTO_FRAME) == ESP_OK) {
+            sum += frame_mean_abs(frame, AUTO_FRAME);
+        }
+        vTaskDelay(pdMS_TO_TICKS(2));
+    }
+    int noise = (int)(sum / 25);
+    int threshold = noise * 4 + 400;
+    if (threshold < 800) {
+        threshold = 800;        /* 最低门限，避免空调/风扇/远处说话误触发 */
+    }
+    ESP_LOGI(TAG, "【自动】已开启：环境噪声=%d 说话阈值=%d", noise, threshold);
+    ble_svc_notify("自动对话已开启");
+
+    int head = 0;
+    int above = 0;
+    int silence = 0;
+    bool recording = false;
+    size_t n = 0;
+
+    for (;;) {
+        if (!s_auto_on || s_pipeline_busy || speak_busy() || !wifi_sta_connected()) {
+            vTaskDelay(pdMS_TO_TICKS(200));
+            continue;
+        }
+
+        if (mic_record(frame, AUTO_FRAME) != ESP_OK) {
+            vTaskDelay(pdMS_TO_TICKS(200));
+            continue;
+        }
+        int e = frame_mean_abs(frame, AUTO_FRAME);
+
+        memcpy(ring + head * AUTO_FRAME, frame, AUTO_FRAME * sizeof(int16_t));
+        head = (head + 1) % AUTO_PREROLL;
+
+        if (!recording) {
+            if (e < threshold) {
+                noise = (noise * 31 + e) / 32;
+                threshold = noise * 4 + 400;
+                if (threshold < 800) {
+                    threshold = 800;
+                }
+                above = 0;
+                continue;
+            }
+            if (++above < 5) {
+                continue;
+            }
+
+            /* 连续 3 帧超阈值：把预录环按时间顺序拷进正式缓冲 */
+            n = 0;
+            for (int i = 0; i < AUTO_PREROLL && n + AUTO_FRAME <= AUTO_MAX_SAMPLES; i++) {
+                int idx = (head + i) % AUTO_PREROLL;
+                memcpy(pcm + n, ring + idx * AUTO_FRAME, AUTO_FRAME * sizeof(int16_t));
+                n += AUTO_FRAME;
+            }
+            recording = true;
+            silence = 0;
+            ESP_LOGI(TAG, "【自动】检测到说话，开始录音...");
+            ble_svc_notify("我在听");
+            continue;
+        }
+
+        if (n + AUTO_FRAME <= AUTO_MAX_SAMPLES) {
+            memcpy(pcm + n, frame, AUTO_FRAME * sizeof(int16_t));
+            n += AUTO_FRAME;
+        }
+        if (e >= threshold) {
+            silence = 0;
+        } else if (++silence >= 25) {      /* 静音 0.5 秒认为一句说完 */
+            recording = false;
+            above = 0;
+            head = 0;
+            if (n < VOICE_RATE / 2) {
+                ESP_LOGI(TAG, "【自动】太短，忽略");
+                continue;
+            }
+            ESP_LOGI(TAG, "【自动】一句话结束（%u ms），开始识别", (unsigned)(n / 16));
+            s_pipeline_busy = true;
+            process_pcm(wav, n * sizeof(int16_t));
+            s_pipeline_busy = false;
+            vTaskDelay(pdMS_TO_TICKS(1000));
+            continue;
+        }
+
+        if (n >= AUTO_MAX_SAMPLES) {
+            recording = false;
+            above = 0;
+            head = 0;
+            ESP_LOGI(TAG, "【自动】达到 3 秒上限，开始识别");
+            s_pipeline_busy = true;
+            process_pcm(wav, n * sizeof(int16_t));
+            s_pipeline_busy = false;
+            vTaskDelay(pdMS_TO_TICKS(500));
+        }
+    }
+}
+
+void voice_auto_start(void)
+{
+    if (s_auto_task != NULL) {
+        return;
+    }
+    if (xTaskCreate(auto_task, "voice_auto", 12288, NULL, 4, &s_auto_task) != pdPASS) {
+        ESP_LOGE(TAG, "【自动】创建任务失败");
+        s_auto_task = NULL;
+    }
+}
+
+void voice_auto_set(bool on)
+{
+    s_auto_on = on;
+    ESP_LOGI(TAG, "【自动】%s", on ? "已开启" : "已暂停");
+}
+
+bool voice_auto_get(void)
+{
+    return s_auto_on;
 }
 
 esp_err_t voice_init(void)
@@ -412,7 +608,9 @@ esp_err_t voice_start_talk(int seconds)
     if (seconds <= 0 || seconds > 5) {
         seconds = VOICE_SECONDS;
     }
+    s_pipeline_busy = true;     /* 先占住，避免自动监听同时抢麦克风 */
     if (xTaskCreate(talk_task, "voice_talk", 12288, (void *)(intptr_t)seconds, 5, NULL) != pdPASS) {
+        s_pipeline_busy = false;
         return ESP_ERR_NO_MEM;
     }
     return ESP_OK;

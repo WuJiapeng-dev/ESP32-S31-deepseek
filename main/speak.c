@@ -212,3 +212,14 @@ bool speak_busy(void)
 {
     return s_busy;
 }
+
+void speak_say_blocking(const char *text)
+{
+    if (text == NULL || text[0] == '\0') {
+        return;
+    }
+    while (s_busy) {
+        vTaskDelay(pdMS_TO_TICKS(100));
+    }
+    play_text(text, strlen(text));
+}

@@ -3,6 +3,8 @@
  */
 #pragma once
 
+#include <stdbool.h>
+
 #include "esp_err.h"
 
 esp_err_t voice_init(void);
@@ -12,3 +14,8 @@ esp_err_t voice_start_talk(int seconds);
 
 /* 只测文字对话：DeepSeek chat -> TTS 播报 */
 esp_err_t voice_ask(const char *text);
+
+/* 自动对话：上电后持续监听，检测到一句话就识别、回答、播报 */
+void voice_auto_start(void);
+void voice_auto_set(bool on);
+bool voice_auto_get(void);

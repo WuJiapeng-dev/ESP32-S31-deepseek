@@ -38,3 +38,7 @@ voice_loop*.log
 voice_loop_console.txt
 serial_*.log
 
+
+# 自动对话测试日志
+auto_*.log
+

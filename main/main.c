@@ -113,6 +113,7 @@ void app_main(void)
 
     /* 5.2 语音对话：麦克风 -> ASR -> DeepSeek -> TTS */
     voice_init();
+    voice_auto_start();     /* 上电自动监听，说一句答一句 */
 
     /* 6. NimBLE 协议栈 */
     ESP_ERROR_CHECK(nimble_port_init());
