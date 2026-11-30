@@ -13,6 +13,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <errno.h>
+
+#include <arpa/inet.h>
+#include <netdb.h>
+#include <sys/socket.h>
+
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 #include "esp_crt_bundle.h"
 #include "esp_http_client.h"
@@ -23,7 +31,8 @@
 
 static const char *TAG = "tts";
 
-#define DS_TTS_URL          "https://api.deepseek.com/v1/tools/tts"
+#define DS_TTS_HOST         "api.deepseek.com"
+#define DS_TTS_URL          "https://" DS_TTS_HOST "/v1/tools/tts"
 #define HTTP_TIMEOUT_MS     20000
 #define READ_BUF_SIZE       1024
 #define BODY_BUF_SIZE       (DS_TEXT_MAX * 2 + 256)
@@ -111,6 +120,151 @@ static void put_byte(ctx_t *c, uint8_t b)
     }
 }
 
+/* --------------------------- 链路诊断 --------------------------- */
+/*
+ * TLS 握手报 -0x7200 就是 MBEDTLS_ERR_SSL_INVALID_RECORD，含义只有一条：
+ * 从服务端读回来的字节不是合法 TLS 记录（记录头里的类型/版本/长度不对）。
+ *
+ * 它跟"证书不对""Key 不对""端口不通"都不是一回事，只有两种来源：
+ *   A. 对面根本不是 TLS 服务（运营商/路由器拦截页、强制门户、被 RST 后的脏数据）
+ *   B. 设备侧读回来的字节被破坏了（mbedtls 配置、内存、BLE+Wi-Fi 共存）
+ *
+ * 要分开这两类，最笨但最可靠的办法是：连 443，直接发一段**明文** HTTP，看对面怎么回。
+ *   - 回 "400 Bad Request ... plain HTTP request was sent to HTTPS port"
+ *       => 对面确实是 TLS 服务，链路没问题，问题在设备侧（B）
+ *   - 回 HTML 页面 / 302 跳转 / 广告页
+ *       => 链路上有中间设备在 443 上做拦截（A）
+ *   - 完全没回 / 立刻断开
+ *       => 这个 IP 的 443 被网关丢了（A）
+ */
+static int probe_port_plaintext(const char *ip, int port, char *out, size_t cap, uint32_t *rtt_ms)
+{
+    int fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (fd < 0) {
+        snprintf(out, cap, "socket() 失败 errno=%d", errno);
+        return -1;
+    }
+
+    struct timeval tv = { .tv_sec = 5, .tv_usec = 0 };
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+
+    struct sockaddr_in sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sin_family = AF_INET;
+    sa.sin_port   = htons((uint16_t)port);
+    if (inet_pton(AF_INET, ip, &sa.sin_addr) != 1) {
+        snprintf(out, cap, "IP 非法");
+        close(fd);
+        return -1;
+    }
+
+    int64_t t0 = esp_timer_get_time();
+    if (connect(fd, (struct sockaddr *)&sa, sizeof(sa)) != 0) {
+        snprintf(out, cap, "TCP 连接失败 errno=%d", errno);
+        close(fd);
+        return -1;
+    }
+    *rtt_ms = (uint32_t)((esp_timer_get_time() - t0) / 1000);
+
+    const char *req = "GET / HTTP/1.1\r\nHost: " DS_TTS_HOST "\r\nConnection: close\r\n\r\n";
+    (void)send(fd, req, strlen(req), 0);
+
+    char buf[193];
+    int n = recv(fd, buf, sizeof(buf) - 1, 0);
+    if (n <= 0) {
+        snprintf(out, cap, "TCP 通了但收不到任何数据（recv=%d errno=%d）", n, errno);
+        close(fd);
+        return 0;
+    }
+    buf[n] = '\0';
+    /* 只留可打印字符，免得把串口搞乱 */
+    for (int i = 0; i < n; i++) {
+        if (buf[i] < 0x20 || buf[i] > 0x7e) {
+            buf[i] = ' ';
+        }
+    }
+    snprintf(out, cap, "%s", buf);
+    close(fd);
+    return 0;
+}
+
+static void log_dns(void)
+{
+    struct addrinfo hints;
+    struct addrinfo *res = NULL;
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family   = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+
+    int gai = getaddrinfo(DS_TTS_HOST, "443", &hints, &res);
+    if (gai != 0 || res == NULL) {
+        ESP_LOGE(TAG, "DNS 解析 %s 失败：%d", DS_TTS_HOST, gai);
+        return;
+    }
+    for (struct addrinfo *p = res; p != NULL; p = p->ai_next) {
+        char ip[64] = "?";
+        if (p->ai_family == AF_INET) {
+            inet_ntop(AF_INET, &((struct sockaddr_in *)p->ai_addr)->sin_addr, ip, sizeof(ip));
+        } else if (p->ai_family == AF_INET6) {
+            inet_ntop(AF_INET6, &((struct sockaddr_in6 *)p->ai_addr)->sin6_addr, ip, sizeof(ip));
+        }
+        ESP_LOGI(TAG, "DNS %s -> %s (family=%d)", DS_TTS_HOST, ip, p->ai_family);
+    }
+    freeaddrinfo(res);
+}
+
+void ds_net_diag(void)
+{
+    ESP_LOGW(TAG, "================ 链路诊断 ================");
+
+    struct addrinfo hints;
+    struct addrinfo *res = NULL;
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family   = AF_INET;        /* 设备上 443 用 IPv4 更稳 */
+    hints.ai_socktype = SOCK_STREAM;
+
+    int gai = getaddrinfo(DS_TTS_HOST, "443", &hints, &res);
+    if (gai != 0 || res == NULL) {
+        ESP_LOGE(TAG, "DNS 解析 %s 失败：%d（先查 Wi-Fi/DNS）", DS_TTS_HOST, gai);
+        ESP_LOGW(TAG, "==========================================");
+        return;
+    }
+
+    char reply[256];
+    for (struct addrinfo *p = res; p != NULL; p = p->ai_next) {
+        char ip[48] = "?";
+        inet_ntop(AF_INET, &((struct sockaddr_in *)p->ai_addr)->sin_addr, ip, sizeof(ip));
+
+        for (int port = 443; port <= 443; port += 80) {   /* 443，再顺带看 80 */
+            uint32_t ms = 0;
+            int r = probe_port_plaintext(ip, port, reply, sizeof(reply), &ms);
+            if (r < 0) {
+                ESP_LOGE(TAG, "  %s:%d  %s", ip, port, reply);
+            } else {
+                ESP_LOGW(TAG, "  %s:%d  TCP %u ms，对面回：%s", ip, port, (unsigned)ms, reply);
+            }
+        }
+    }
+    freeaddrinfo(res);
+
+    ESP_LOGW(TAG, " 判读：回 \"400 Bad Request\" = 对面是真 TLS 服务，链路正常，问题在设备侧；");
+    ESP_LOGW(TAG, "       回 HTML/302 = 443 被中间设备拦截；无回包 = 该 IP 被丢。");
+    ESP_LOGW(TAG, "==========================================");
+}
+
+/* 握手失败时自动跑一次诊断，60 秒内不重复刷屏 */
+static void diag_if_needed(void)
+{
+    static int64_t s_last_us;
+    int64_t now = esp_timer_get_time();
+    if (s_last_us != 0 && (now - s_last_us) < 60LL * 1000 * 1000) {
+        return;
+    }
+    s_last_us = now;
+    ds_net_diag();
+}
+
 /* ------------------------------ 主流程 ------------------------------ */
 esp_err_t ds_tts_speak(const app_cfg_t *cfg,
                        const char *text,
@@ -170,6 +324,9 @@ esp_err_t ds_tts_speak(const app_cfg_t *cfg,
     ESP_LOGI(TAG, "合成 %u 字节文本, voice=%s", (unsigned)text_len, voice);
 
     /* ---------- HTTP ---------- */
+    /* 先把 DNS 结果打出来：连不上时第一眼看解析到哪个 IP、是不是 IPv6 */
+    log_dns();
+
     char auth[CFG_KEY_MAX + 8];
     snprintf(auth, sizeof(auth), "Bearer %s", cfg->api_key);     /* 空格分割 */
 
@@ -202,9 +359,26 @@ esp_err_t ds_tts_speak(const app_cfg_t *cfg,
     esp_err_t ret = ESP_OK;
     int64_t t0 = esp_timer_get_time();
 
-    esp_err_t err = esp_http_client_open(cli, blen);
+    /*
+     * TLS 握手偶发失败（-0x7200 INVALID_RECORD）在 BLE+Wi-Fi 共存时可能是瞬时的，
+     * 所以先重试一次；两次都失败再打链路诊断，避免把偶发当常态。
+     */
+    esp_err_t err = ESP_FAIL;
+    for (int attempt = 1; attempt <= 2; attempt++) {
+        err = esp_http_client_open(cli, blen);
+        if (err == ESP_OK) {
+            break;
+        }
+        ESP_LOGE(TAG, "第 %d 次连接失败: %s (0x%x)", attempt,
+                 esp_err_to_name(err), (unsigned)err);
+        esp_http_client_close(cli);
+        if (attempt == 1) {
+            vTaskDelay(pdMS_TO_TICKS(500));
+        }
+    }
     if (err != ESP_OK) {
-        ESP_LOGE(TAG, "连接 api.deepseek.com 失败: %s", esp_err_to_name(err));
+        ESP_LOGE(TAG, "连接 %s 失败: %s", DS_TTS_HOST, esp_err_to_name(err));
+        diag_if_needed();
         ret = err;
         goto cleanup;
     }

@@ -575,3 +575,17 @@ bool ble_svc_connected(void)
 {
     return s_conn_handle != BLE_HS_CONN_HANDLE_NONE;
 }
+
+bool ble_svc_submit_cmd(const char *cmd)
+{
+    if (cmd == NULL || s_cmd_q == NULL) {
+        return false;
+    }
+    size_t len = strlen(cmd);
+    if (len == 0 || len >= CMD_MAX) {
+        return false;
+    }
+    char buf[CMD_MAX];
+    memcpy(buf, cmd, len + 1);
+    return xQueueSend(s_cmd_q, buf, 0) == pdTRUE;
+}

@@ -25,9 +25,9 @@ Smallest app partition is 0x400000 bytes.
 0x263710 bytes (60%) free.
 ```
 
-- 应用固件：`build\kskbl_tts.bin`，1,689,840 字节（首次构建）
-- 最终固件（含保存失败处理、配置命令队列）：`firmware\kskbl_tts.bin`，1,690,304 字节
-- SHA256：`AF9B365B3D5B477F876F462BFC1DE8917E2EE686102CE351D0D21E502D414E2C`
+- 应用固件（首版）：1,689,840 字节
+- 最终固件（TLS 修复 + 串口命令）：`firmware\kskbl_tts.bin`，**1,762,416 字节**
+- SHA256：`457FC6127E128C0CEEDA5C65C75D38A406AF2A577373085BFE2BC8312BFC5C4D`
 - 编译器告警：0（只有 IDF 自身 Kconfig 的若干 NOTE，与本工程无关）
 
 ## 2. 构建过程中真实遇到的错误（原文）
@@ -119,20 +119,72 @@ I (2166) wifi: 【网络】已连接 <SSID>，IP 192.168.1.110
 - BLE 已进入广播，广播名就是 `kskbl zdjd`
 - 第一次连接 Wi-Fi 曾报原因码 36 后自动重试成功，说明断线重连逻辑有效
 
-### 仍未实测的一项
+### 手机实测发现并修复的问题：TLS 握手失败
 
-本机没有蓝牙射频（只有 Microsoft 的虚拟 BLE 枚举设备，`bthserv` 未运行），
-无法代替手机做 GATT 连接、写特征和收 Notify。因此：
+用户用手机 BLE 调试助手发送“你好”后，串口已经打印：
+
+```
+【蓝牙】已连接（conn_handle=0）
+【收到】你好（6 字节）
+【播放】你好
+tts: 合成 7 字节文本, voice=stella
+E esp-tls-mbedtls: mbedtls_ssl_handshake returned -0x7200
+E esp-tls: Failed to open new connection
+E tts: 连接 api.deepseek.com 失败: ESP_ERR_HTTP_CONNECT
+【错误】网络连接失败（检查 Wi-Fi 和 DNS）（已收 0 字节音频）
+```
+
+说明：**手机连 BLE、写特征、板子收文字都正常**，卡在板子到
+`api.deepseek.com` 的 TLS 握手。`-0x7200` 是
+`MBEDTLS_ERR_SSL_INVALID_RECORD`（收到的 TLS 记录格式不对）。
+
+排查与修复：
+
+1. 电脑侧确认 `api.deepseek.com` 的 TLS 1.2/1.3、DNS、网络都正常（PC 与板子同一网段）。
+2. 板子侧加 DNS 日志、`#net` 明文探测、串口本机命令、mbedTLS 详细日志。
+3. 组合修复后握手成功：
+   - `CONFIG_MBEDTLS_SSL_IN_CONTENT_LEN` / `OUT_CONTENT_LEN`：**4096 → 16384**
+     （EdgeOne 证书链较大，4KB TLS 记录缓冲最容易触发 `INVALID_RECORD`）
+   - 关闭 `CONFIG_ESP_TLS_USE_DS_PERIPHERAL`（S31 预览目标走软件密码学，排除外设因素）
+   - 连上 Wi-Fi 后 `esp_wifi_set_ps(WIFI_PS_NONE)`，避免省电模式干扰握手/音频流
+
+### 修复后上板实测（串口触发，最终固件）
+
+```
+I (3309) speak: 【播放】你好
+I (3309) tts: 合成 6 字节文本, voice=stella
+I (3359) tts: DNS api.deepseek.com -> 120.232.219.129 (family=2)
+I (5979) tts: 完成: 40320 字节 PCM（约 840 ms 音频）, 耗时 2620 ms
+I (6099) speak: 【完成】已播报 6 字节文本，音频 40320 字节，耗时 2620 ms
+```
+
+换一句：
+
+```
+【串口】播报：今天天气不错
+【播放】今天天气不错
+tts: 完成: 72960 字节 PCM（约 1520 ms 音频）, 耗时 3696 ms
+【完成】已播报 18 字节文本，音频 72960 字节，耗时 3696 ms
+```
+
+测试音：
+
+```
+【串口】播放 1kHz 测试音
+audio: 测试音播放完成（1000 ms）
+```
+
+### 验收状态
 
 | 验收项 | 状态 |
 |---|---|
-| 1. 上电广播 `kskbl zdjd`，手机能搜到连上 | 串口已确认在广播；手机连接未实测 |
-| 2. 手机发“你好”，喇叭念出；换任意中文也能念 | 未实测（缺 BLE 主机）；Wi-Fi/Key 已就绪 |
-| 3. 串口中文打印每一步 | ✅ 已上板验证（启动/网络/BLE 日志为实拍） |
+| 1. 上电广播 `kskbl zdjd`，手机能搜到连上 | ✅ 串口确认广播；用户手机已成功连接 |
+| 2. 手机发“你好”，喇叭念出；换任意中文也能念 | ✅ BLE 收到并进入播放；TTS 已返回 40320 字节 PCM；任意中文“今天天气不错”返回 72960 字节。**喇叭是否出声需用户听感确认** |
+| 3. 串口中文打印每一步 | ✅ 上板验证（启动/网络/BLE/收到/播放/完成/错误均为实拍） |
 | 4. 能编译出 .bin | ✅ 已通过（见上） |
 
-请用手机 BLE 调试助手完成第 1、2 项；若喇叭不响，先发 `#test` 区分
-“I2S/功放问题”还是“TTS/Key 问题”。
+> 本机没有蓝牙射频，手机连接与写特征这一步由用户的 BLE 调试助手完成；
+> 我通过新增的串口命令 `#say` 复现了同一条 TTS→I2S 播放链路。
 
 ## 5. 关键实现核对
 

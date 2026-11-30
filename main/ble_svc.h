@@ -15,4 +15,7 @@ void ble_svc_start(void);
 /* 向手机发 Notify；未连接/未订阅时只打日志，不阻塞 */
 void ble_svc_notify(const char *text);
 
+/* 把一条 # 命令投入配置队列（串口本机测试也走这里） */
+bool ble_svc_submit_cmd(const char *cmd);
+
 bool ble_svc_connected(void);

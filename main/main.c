@@ -29,6 +29,7 @@
 #include "audio_out.h"
 #include "ble_svc.h"
 #include "cfg_store.h"
+#include "serial_cmd.h"
 #include "speak.h"
 #include "wifi_sta.h"
 
@@ -61,6 +62,9 @@ void app_main(void)
     ESP_LOGI(TAG, " ESP32-S31 语音播报模块启动");
     ESP_LOGI(TAG, " 手机 BLE -> 文字 -> 云端 TTS -> MAX98357");
     ESP_LOGI(TAG, "==================================================");
+
+    /* 运行时保留 TLS 错误日志，正常握手不再刷屏 */
+    esp_log_level_set("esp-tls", ESP_LOG_WARN);
 
     /* 1. NVS：BLE 校准数据 + 本模块配置（Wi-Fi/Key） */
     esp_err_t err = nvs_flash_init();
@@ -95,6 +99,9 @@ void app_main(void)
 
     /* 5. 播放任务（TTS 在独立任务里跑，不阻塞 BLE） */
     ESP_ERROR_CHECK(speak_init());
+
+    /* 5.1 串口本机测试入口：#test / #say 你好，不依赖手机 */
+    ESP_ERROR_CHECK(serial_cmd_init());
 
     /* 6. NimBLE 协议栈 */
     ESP_ERROR_CHECK(nimble_port_init());

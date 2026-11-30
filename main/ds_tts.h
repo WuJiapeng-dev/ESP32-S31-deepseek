@@ -50,3 +50,10 @@ esp_err_t ds_tts_speak(const app_cfg_t *cfg,
                        ds_pcm_cb_t on_pcm,
                        void *user,
                        ds_result_t *result);
+
+/*
+ * 链路自检：DNS 解析 -> TCP 连 443 -> 发明文 HTTP 看对面回什么。
+ * 用来区分「链路被中间设备拦」和「设备侧 TLS 有问题」。串口 #net 会调它，
+ * TTS 握手失败时也会自动跑一次（60 秒内不重复）。
+ */
+void ds_net_diag(void);

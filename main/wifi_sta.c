@@ -84,7 +84,10 @@ static void wifi_event_handler(void *arg, esp_event_base_t base,
     if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         ip_event_got_ip_t *ev = (ip_event_got_ip_t *)data;
         s_connected = true;
-        ESP_LOGI(TAG, "【网络】已连接 %s，IP " IPSTR, s_ssid, IP2STR(&ev->ip_info.ip));
+        /* 语音流和 TLS 握手都怕省电模式带来的抖动，插电设备直接关掉 modem sleep */
+        esp_wifi_set_ps(WIFI_PS_NONE);
+        ESP_LOGI(TAG, "【网络】已连接 %s，IP " IPSTR "（已关闭 Wi-Fi 省电）",
+                 s_ssid, IP2STR(&ev->ip_info.ip));
         if (s_retry_timer != NULL) {
             esp_timer_stop(s_retry_timer);
         }

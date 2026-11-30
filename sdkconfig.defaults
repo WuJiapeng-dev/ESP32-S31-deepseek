@@ -13,6 +13,10 @@ CONFIG_BOOTLOADER_LOG_LEVEL_WARN=y
 
 # ---------- 日志 ----------
 CONFIG_LOG_DEFAULT_LEVEL_INFO=y
+# 运行期把 mbedtls 调到 VERBOSE 才有输出：编译期最大级别必须是 VERBOSE，
+# 否则 esp_log_level_set("mbedtls", ESP_LOG_VERBOSE) 是空操作（日志被裁掉）
+# CONFIG_LOG_MAXIMUM_EQUALS_DEFAULT is not set
+CONFIG_LOG_MAXIMUM_LEVEL_VERBOSE=y
 
 # ---------- Wi-Fi（STA 连路由器）----------
 CONFIG_ESP_WIFI_ENABLED=y

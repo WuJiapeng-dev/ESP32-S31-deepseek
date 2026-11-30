@@ -20,3 +20,15 @@ build_log*.txt
 
 # 串口抓包（含本机 SSID，不入库）
 boot_log.txt
+
+# 本机测试临时文件
+.tools/
+bleaklib/
+bleak_lib/
+piptmp/
+*.whl
+pip_*.log
+serial_*.log
+ble_test_serial.txt
+boot_log_now.txt
+serial_run*_console.txt

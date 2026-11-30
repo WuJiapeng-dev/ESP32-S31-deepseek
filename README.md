@@ -173,10 +173,34 @@ flash.bat COM3       :: 指定串口
 | `#voice stella\|tide` | 切换女声/男声 |
 | `#status` | Notify 回传 WiFi/Key/音色状态 |
 | `#test` | 播放 1 秒 1kHz 测试音，**不联网**验证 I2S→功放→喇叭 |
+| `#net` | 链路自检：DNS / TCP 443 明文探测，区分“被中间设备拦”还是“设备 TLS 问题” |
 | `#erase` | 擦除 Wi-Fi/Key/音色配置 |
 | `#help` | 命令提示 |
 
 > 普通文本以 `#` 开头会被当成命令；正常中文句子不会。
+
+### 5.4 不用手机：串口本机测试（调试用）
+
+板子的 CH343 串口也能直接触发播报，用来把“手机 BLE”和“TTS/功放”分开排查：
+
+1. 双击 `monitor.bat`（COM8 / 115200）看日志。
+2. 用 `tools\serial_test.py` 或任意串口工具（UTF-8，加换行）发送：
+
+```
+#test           ← 1kHz 测试音，验证功放/喇叭
+#say 你好       ← 走和手机完全相同的 TTS→I2S 播放链路
+#say 今天天气不错
+#status
+#net            ← 板子到 api.deepseek.com 的链路自检
+```
+
+命令行方式：
+
+```bat
+python tools\serial_test.py COM8 "#say 你好"
+```
+
+> `#say` 只是本机调试入口，正常使用仍然是手机 BLE 写文字。
 
 ---
 
@@ -219,6 +243,7 @@ main/
 | 喇叭不响 | 先发 `#test`：响→TTS/网络问题；不响→查 MAX98357 四根线（57/56/38/37）、SD 是否拉高、VIN/GND、喇叭接 SPK+/− |
 | 有“沙沙”声但没人声 | I2S 数据脚/时钟脚接错，或 BCLK/LRC 对调 |
 | 念不出中文 | `#status` 看 Key；串口看 HTTP 状态码；401/403=Key 错，400=文本审核，503/504=服务忙 |
+| 串口出现 `mbedtls_ssl_handshake returned -0x7200` | TLS 记录缓冲不足/中间设备干扰；本工程已把 4KB 调到 16KB 并关掉 Wi-Fi 省电，若复现先跑 `#net` |
 | 播报卡顿/断音 | Wi-Fi 信号弱；TTS 是边收边播，网络抖动会直接反映到声音 |
 | 编译报 CreateProcess/管道错误 | 用普通完整权限终端跑 `build.bat`，不要用受限沙箱 |
 | 配置阶段卡住 | `esp-idf\.git` 已移除；再卡就确认 CMake 没有在 try_compile 等子进程 |
@@ -228,10 +253,13 @@ main/
 ## 8. 当前验证边界（诚实说明）
 
 - **软件**：工程可在 ESP-IDF v6.1.0 + `esp32s31` 下编译出 `.bin`（见 `firmware/`）。
-- **上板**：已通过 COM8 烧录成功（`Hash of data verified`），串口确认固件启动、
-  Wi-Fi 自动连接、MAX98357 SD 拉高、BLE 正在广播 `kskbl zdjd`。
-- **手机端**：本机没有蓝牙射频，无法代替手机做 GATT 连接/写特征/收 Notify；
-  “手机发你好→喇叭念出”需你用手机 BLE 调试助手完成。
+- **上板**：COM8 烧录成功；串口确认固件启动、Wi-Fi 自动连接、
+  MAX98357 SD 拉高、BLE 广播 `kskbl zdjd`。
+- **手机 BLE**：用户手机已成功连接并写入“你好”，串口打印 `【收到】你好`、
+  `【播放】你好`（见 `docs/BUILD_REPORT.md`）。
+- **TTS**：修复了板子侧 TLS 握手失败（`-0x7200`）后，串口本机测试
+  `#say 你好` 返回 40320 字节 PCM，`#say 今天天气不错` 返回 72960 字节 PCM；
+  `#test` 测试音正常走完 I2S。喇叭是否出声以实际听感为准。
 - **Key**：仓库里没有任何真实 Key；板子 NVS 中如已有旧 Key 可直接复用，
   否则用 `#key` 写入。详见 [docs/BUILD_REPORT.md](docs/BUILD_REPORT.md)。
 
