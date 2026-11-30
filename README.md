@@ -173,6 +173,9 @@ flash.bat COM3       :: 指定串口
 | `#voice stella\|tide` | 切换女声/男声 |
 | `#status` | Notify 回传 WiFi/Key/音色状态 |
 | `#test` | 播放 1 秒 1kHz 测试音，**不联网**验证 I2S→功放→喇叭 |
+| `#mic` | 录 1 秒麦克风并打印峰值/平均值，验证板载 ES8389 |
+| `#talk` | 录 3 秒 → 云端 ASR → DeepSeek 对话 → TTS 念回答 |
+| `#ask 文字` | 跳过麦克风，直接文字问 DeepSeek 并念回答 |
 | `#net` | 链路自检：DNS / TCP 443 明文探测，区分“被中间设备拦”还是“设备 TLS 问题” |
 | `#erase` | 擦除 Wi-Fi/Key/音色配置 |
 | `#help` | 命令提示 |
@@ -202,6 +205,54 @@ python tools\serial_test.py COM8 "#say 你好"
 
 > `#say` 只是本机调试入口，正常使用仍然是手机 BLE 写文字。
 
+### 5.5 语音对话（板载麦克风）
+
+板子上的 ES8389 + MEMS 麦克风已经接进固件，链路：
+
+```
+板载麦克风（16kHz/16bit 单声道）
+  → 内存 WAV
+  → DeepSeek ASR（/v1/tools/asr）
+  → DeepSeek 对话（/chat/completions）
+  → 现有 TTS + MAX98357 播报
+```
+
+用法：
+
+- 手机 BLE 发 `#talk`：板子提示“开始录音3秒”，对着板子说话，3 秒后自动识别、回答、播报。
+- 串口发 `#talk` 同理。
+- 只想测文字对话：发 `#ask 你好`。
+
+板载 ES8389 接线（来自板子资料 `04_bt_a2dp_sink/BSP`，本工程已按此接）：
+
+| 信号 | GPIO | 说明 |
+|---|---|---|
+| I2S BCLK | 3 | ES8389_SCLK |
+| I2S LRCK | 4 | ES8389_LRCK |
+| ESP→codec | 5 | DSIN（本工程不用板载 DAC，可不接） |
+| codec→ESP | 6 | SDOUT（麦克风数据） |
+| I2C SDA | 0 | ES8389 控制 |
+| I2C SCL | 1 | ES8389 控制 |
+| PA_CTRL | 7 | 板载 NS4150B 使能（本工程不用板载功放） |
+
+> 麦克风走 I2S1，MAX98357 走 I2S0，互不冲突。
+
+### 5.6 长文字发不出去怎么办
+
+不是 TTS 限制，而是**手机 BLE 单包被截成 20 字节**：默认 MTU=23，一次
+Write 只能带 20 字节，部分 App 不会自动分包，后面的字节根本没发到板子。
+串口表现是 `【收到】…（20 字节）` 且末尾是半个汉字，然后 HTTP 400
+`invalid unicode code point`。
+
+解决顺序：
+
+1. 发送方式从 **Write No Response** 改成 **Write Default**（写请求，可走
+   Long Write / Prepare Write）。
+2. 换 **nRF Connect**，连接后它会请求 MTU=247，长文本自动分包。
+3. 找 App 的 MTU 设置，手动设 247。
+4. 固件已加固：末尾是半个 UTF-8 汉字时会多等 1.5 秒，仍不完整就回
+   `【错误】文本被截断:请改WriteDefault或设MTU247`，不会再把半个字送去 TTS。
+
 ---
 
 ## 6. 代码结构
@@ -212,10 +263,13 @@ main/
   ble_svc.c     BLE 广播/GATT/Notify + 手机命令解析（UUID、广播名写死在这里）
   cfg_store.c   NVS 配置读写（命名空间 lcfg；Key 不硬编码）
   wifi_sta.c    Wi-Fi STA 连接 + 断线 3 秒重连
-  speak.c       文本累积、300ms 静默切句、调 TTS、推 I2S、中文日志/Notify
+  speak.c       文本累积、600ms 静默切句、UTF-8 完整性检查、调 TTS、推 I2S
   ds_tts.c      DeepSeek TTS HTTPS 客户端（边收边播，24kHz PCM）
   audio_out.c   I2S 标准模式 → MAX98357；SD=GPIO37 拉高；含 1kHz 测试音
   audio_out.h   引脚定义（BCLK 57 / LRC 56 / DIN 38 / SD 37）
+  mic.c         ES8389 + MEMS 麦克风录音（I2S1 / I2C0）
+  voice.c       麦克风 → ASR → DeepSeek 对话 → TTS 播报
+  components/esp_codec_dev   ES8389 驱动（来自板子例程，已本地化）
 ```
 
 关键参数：
@@ -260,6 +314,11 @@ main/
 - **TTS**：修复了板子侧 TLS 握手失败（`-0x7200`）后，串口本机测试
   `#say 你好` 返回 40320 字节 PCM，`#say 今天天气不错` 返回 72960 字节 PCM；
   `#test` 测试音正常走完 I2S。喇叭是否出声以实际听感为准。
+- **语音对话**：`#talk` 录 3 秒 → ASR HTTP 200 返回文本 → DeepSeek 对话
+  HTTP 200 → TTS 播报，全链路已上板跑通。自测时用喇叭念“你好”再让麦克风录，
+  ASR 结果里确实出现了“你好”，说明板载麦可取到声音。
+- **长文本**：手机 App 默认 MTU=23 且不会分包，一次只送到 20 字节；
+  固件已做 UTF-8 截断保护，发送方式需改 WriteDefault 或换 nRF Connect/设 MTU=247。
 - **Key**：仓库里没有任何真实 Key；板子 NVS 中如已有旧 Key 可直接复用，
   否则用 `#key` 写入。详见 [docs/BUILD_REPORT.md](docs/BUILD_REPORT.md)。
 

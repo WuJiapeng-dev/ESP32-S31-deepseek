@@ -37,6 +37,7 @@
 #include "cfg_store.h"
 #include "speak.h"
 #include "utf8_util.h"
+#include "voice.h"
 #include "wifi_sta.h"
 
 static const char *TAG = "ble";
@@ -209,6 +210,24 @@ static void handle_command(char *cmd)
         return;
     }
 
+    if (strcmp(cmd, "#talk") == 0) {
+        ESP_LOGI(TAG, "【语音】手机触发 3 秒录音对话");
+        ble_svc_notify("开始录音3秒");
+        voice_start_talk(3);
+        return;
+    }
+
+    if (strncmp(cmd, "#ask", 4) == 0) {
+        char *text = skip_spaces(cmd + 4);
+        if (*text == '\0') {
+            ble_svc_notify("格式:#ask 你好");
+            return;
+        }
+        voice_ask(text);
+        ble_svc_notify("正在思考");
+        return;
+    }
+
     if (strcmp(cmd, "#test") == 0) {
         ESP_LOGI(TAG, "【测试】播放 1 秒 1kHz 测试音，用来确认 I2S/功放接线");
         ble_svc_notify("播放测试音");
@@ -229,7 +248,7 @@ static void handle_command(char *cmd)
     }
 
     if (strcmp(cmd, "#help") == 0) {
-        ble_svc_notify("命令:#wifi 名|密码 #key 密钥 #voice #status #test #erase");
+        ble_svc_notify("命令:#wifi 名|密码 #key 密钥 #voice #status #talk #ask 文字 #test");
         return;
     }
 

@@ -25,7 +25,7 @@
 static const char *TAG = "speak";
 
 #define TEXT_MAX         DS_TEXT_MAX    /* 1024 字节，约 340 个汉字 */
-#define SILENCE_MS       300
+#define SILENCE_MS       600
 #define TASK_STACK       12288          /* HTTPS/TLS 握手吃栈 */
 #define TASK_PRIO        5
 #define POLL_MS          50
@@ -121,6 +121,26 @@ static void speak_task(void *arg)
         }
         if ((esp_timer_get_time() - s_last_us) < (int64_t)SILENCE_MS * 1000) {
             continue;       /* 手机还在发，等这句话发完 */
+        }
+
+        bool complete;
+        int64_t idle_us;
+        xSemaphoreTake(s_lock, portMAX_DELAY);
+        complete = utf8_complete(s_text, s_text_len);
+        idle_us  = esp_timer_get_time() - s_last_us;
+        xSemaphoreGive(s_lock);
+
+        if (!complete) {
+            /* 末尾停在半个汉字上：可能下一包马上到，再等 1.5 秒 */
+            if (idle_us < 1500LL * 1000) {
+                continue;
+            }
+            ESP_LOGE(TAG, "【错误】收到的文本不是完整 UTF-8（手机可能只发了前 20 字节）");
+            ble_svc_notify("【错误】文本被截断:请改WriteDefault或设MTU247");
+            xSemaphoreTake(s_lock, portMAX_DELAY);
+            s_text_len = 0;
+            xSemaphoreGive(s_lock);
+            continue;
         }
 
         size_t len = 0;

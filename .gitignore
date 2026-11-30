@@ -32,3 +32,9 @@ serial_*.log
 ble_test_serial.txt
 boot_log_now.txt
 serial_run*_console.txt
+
+# 语音自测日志
+voice_loop*.log
+voice_loop_console.txt
+serial_*.log
+

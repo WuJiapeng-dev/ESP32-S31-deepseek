@@ -29,8 +29,10 @@
 #include "audio_out.h"
 #include "ble_svc.h"
 #include "cfg_store.h"
+#include "mic.h"
 #include "serial_cmd.h"
 #include "speak.h"
+#include "voice.h"
 #include "wifi_sta.h"
 
 static const char *TAG = "main";
@@ -91,6 +93,12 @@ void app_main(void)
     ESP_LOGI(TAG, "【音频】%s", AUDIO_OUT_DESC);
     ESP_ERROR_CHECK(audio_out_init());
 
+    /* 3.1 板载 ES8389 + MEMS 麦克风（只开输入，放音仍走 MAX98357） */
+    ESP_LOGI(TAG, "【麦克风】初始化板载 ES8389 ...");
+    if (mic_init() != ESP_OK) {
+        ESP_LOGW(TAG, "【麦克风】初始化失败，语音对话功能不可用");
+    }
+
     /* 4. Wi-Fi STA：有 SSID 就尝试连接，没配也能先广播 BLE 等手机写配置 */
     ESP_ERROR_CHECK(wifi_sta_init());
     if (cfg.wifi_ssid[0] != '\0') {
@@ -102,6 +110,9 @@ void app_main(void)
 
     /* 5.1 串口本机测试入口：#test / #say 你好，不依赖手机 */
     ESP_ERROR_CHECK(serial_cmd_init());
+
+    /* 5.2 语音对话：麦克风 -> ASR -> DeepSeek -> TTS */
+    voice_init();
 
     /* 6. NimBLE 协议栈 */
     ESP_ERROR_CHECK(nimble_port_init());

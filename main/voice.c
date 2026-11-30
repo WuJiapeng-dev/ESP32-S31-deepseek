@@ -1,0 +1,450 @@
+/*
+ * voice.c - 语音对话链路
+ *
+ *   板载 ES8389 麦克风（16kHz/16bit/mono）
+ *     -> WAV 内存缓冲
+ *     -> POST https://api.deepseek.com/v1/tools/asr   （multipart/form-data）
+ *     -> 文本
+ *     -> POST https://api.deepseek.com/chat/completions （DeepSeek 对话）
+ *     -> 回答
+ *     -> 现有 TTS + MAX98357 播报
+ *
+ * 音频只在内存里放 3 秒（96 KB），不落盘、不依赖 PSRAM。
+ */
+#include "voice.h"
+
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+#include "esp_crt_bundle.h"
+#include "esp_heap_caps.h"
+#include "esp_http_client.h"
+#include "esp_log.h"
+
+#include "ble_svc.h"
+#include "cfg_store.h"
+#include "mic.h"
+#include "speak.h"
+
+static const char *TAG = "voice";
+
+#define ASR_URL         "https://api.deepseek.com/v1/tools/asr"
+#define CHAT_URL        "https://api.deepseek.com/chat/completions"
+#define VOICE_SECONDS   3
+#define VOICE_RATE      16000
+#define RESP_MAX        4096
+#define REPLY_MAX       768
+
+/* ------------------------------ 小工具 ------------------------------ */
+static void put_le16(uint8_t *p, uint16_t v)
+{
+    p[0] = (uint8_t)v;
+    p[1] = (uint8_t)(v >> 8);
+}
+
+static void put_le32(uint8_t *p, uint32_t v)
+{
+    p[0] = (uint8_t)v;
+    p[1] = (uint8_t)(v >> 8);
+    p[2] = (uint8_t)(v >> 16);
+    p[3] = (uint8_t)(v >> 24);
+}
+
+static void wav_header(uint8_t h[44], uint32_t data_len)
+{
+    memcpy(h, "RIFF", 4);
+    put_le32(h + 4, 36 + data_len);
+    memcpy(h + 8, "WAVEfmt ", 8);
+    put_le32(h + 16, 16);
+    put_le16(h + 20, 1);              /* PCM */
+    put_le16(h + 22, 1);              /* mono */
+    put_le32(h + 24, VOICE_RATE);
+    put_le32(h + 28, VOICE_RATE * 2);
+    put_le16(h + 32, 2);
+    put_le16(h + 34, 16);
+    memcpy(h + 36, "data", 4);
+    put_le32(h + 40, data_len);
+}
+
+/* 把 JSON 字符串里的 \uXXXX / \" / \\ / \n 还原成 UTF-8 */
+static void json_unescape(const char *src, char *dst, size_t cap)
+{
+    size_t o = 0;
+    while (*src != '\0' && o + 4 < cap) {
+        if (*src != '\\') {
+            dst[o++] = *src++;
+            continue;
+        }
+        src++;
+        switch (*src) {
+        case 'n': dst[o++] = '\n'; src++; break;
+        case 'r': dst[o++] = '\r'; src++; break;
+        case 't': dst[o++] = '\t'; src++; break;
+        case '"': dst[o++] = '"';  src++; break;
+        case '\\': dst[o++] = '\\'; src++; break;
+        case 'u': {
+            unsigned cp = 0;
+            src++;
+            for (int i = 0; i < 4 && *src; i++, src++) {
+                cp <<= 4;
+                char c = *src;
+                if (c >= '0' && c <= '9') cp |= (unsigned)(c - '0');
+                else if (c >= 'a' && c <= 'f') cp |= (unsigned)(c - 'a' + 10);
+                else if (c >= 'A' && c <= 'F') cp |= (unsigned)(c - 'A' + 10);
+            }
+            if (cp < 0x80) {
+                dst[o++] = (char)cp;
+            } else if (cp < 0x800) {
+                dst[o++] = (char)(0xC0 | (cp >> 6));
+                dst[o++] = (char)(0x80 | (cp & 0x3F));
+            } else {
+                dst[o++] = (char)(0xE0 | (cp >> 12));
+                dst[o++] = (char)(0x80 | ((cp >> 6) & 0x3F));
+                dst[o++] = (char)(0x80 | (cp & 0x3F));
+            }
+            break;
+        }
+        default: dst[o++] = *src++; break;
+        }
+    }
+    dst[o] = '\0';
+}
+
+/* 从 JSON 里取 "key":"value" 的 value，value 必须是字符串 */
+static bool json_get_string(const char *json, const char *key, char *out, size_t cap)
+{
+    char pat[64];
+    snprintf(pat, sizeof(pat), "\"%s\":\"", key);
+    const char *p = strstr(json, pat);
+    if (p == NULL) {
+        return false;
+    }
+    p += strlen(pat);
+
+    const char *end = p;
+    while (*end != '\0') {
+        if (*end == '\\') {
+            end += 2;
+            continue;
+        }
+        if (*end == '"') {
+            break;
+        }
+        end++;
+    }
+    if (*end != '"') {
+        return false;
+    }
+    size_t n = (size_t)(end - p);
+    if (n >= cap) {
+        n = cap - 1;
+    }
+    if (n >= RESP_MAX) {
+        n = RESP_MAX - 1;
+    }
+    char *tmp = malloc(n + 1);
+    if (tmp == NULL) {
+        return false;
+    }
+    memcpy(tmp, p, n);
+    tmp[n] = '\0';
+    json_unescape(tmp, out, cap);
+    free(tmp);
+    return true;
+}
+
+/* 简单的 JSON 字符串转义（中文原样保留） */
+static void json_escape(const char *src, char *dst, size_t cap)
+{
+    size_t o = 0;
+    for (const unsigned char *p = (const unsigned char *)src; *p && o + 8 < cap; p++) {
+        switch (*p) {
+        case '"':  dst[o++] = '\\'; dst[o++] = '"'; break;
+        case '\\': dst[o++] = '\\'; dst[o++] = '\\'; break;
+        case '\n': dst[o++] = '\\'; dst[o++] = 'n'; break;
+        case '\r': dst[o++] = '\\'; dst[o++] = 'r'; break;
+        case '\t': dst[o++] = '\\'; dst[o++] = 't'; break;
+        default:
+            if (*p < 0x20) {
+                o += (size_t)snprintf(dst + o, cap - o, "\\u%04x", *p);
+            } else {
+                dst[o++] = (char)*p;
+            }
+        }
+    }
+    dst[o] = '\0';
+}
+
+/* ------------------------------ HTTP ------------------------------ */
+static esp_err_t http_post(const char *url, const char *content_type,
+                           const char *body, size_t body_len,
+                           const char *api_key, char *resp, size_t cap)
+{
+    esp_http_client_config_t cfg = {
+        .url               = url,
+        .method            = HTTP_METHOD_POST,
+        .timeout_ms        = 30000,
+        .buffer_size       = 1024,
+        .buffer_size_tx    = 4096,
+        .crt_bundle_attach = esp_crt_bundle_attach,
+    };
+    esp_http_client_handle_t cli = esp_http_client_init(&cfg);
+    if (cli == NULL) {
+        return ESP_FAIL;
+    }
+
+    char auth[CFG_KEY_MAX + 8];
+    snprintf(auth, sizeof(auth), "Bearer %s", api_key);
+    esp_http_client_set_header(cli, "Authorization", auth);
+    esp_http_client_set_header(cli, "Content-Type", content_type);
+
+    esp_err_t err = esp_http_client_open(cli, (int)body_len);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "连接失败：%s", esp_err_to_name(err));
+        esp_http_client_cleanup(cli);
+        return err;
+    }
+    int written = esp_http_client_write(cli, body, (int)body_len);
+    if (written != (int)body_len) {
+        ESP_LOGE(TAG, "请求体写入不完整：%d/%u", written, (unsigned)body_len);
+        esp_http_client_close(cli);
+        esp_http_client_cleanup(cli);
+        return ESP_FAIL;
+    }
+
+    (void)esp_http_client_fetch_headers(cli);
+    int status = esp_http_client_get_status_code(cli);
+    int total = 0;
+    while (total < (int)cap - 1) {
+        int n = esp_http_client_read(cli, resp + total, (int)cap - 1 - total);
+        if (n <= 0) {
+            break;
+        }
+        total += n;
+    }
+    resp[total] = '\0';
+    esp_http_client_close(cli);
+    esp_http_client_cleanup(cli);
+
+    ESP_LOGI(TAG, "HTTP %d：%.200s", status, resp);
+    return status == 200 ? ESP_OK : ESP_FAIL;
+}
+
+/* 多段上传 WAV（不复制 96KB PCM） */
+static esp_err_t asr_upload(const uint8_t *wav, size_t wav_len,
+                            const char *api_key, char *text, size_t cap)
+{
+    const char *boundary = "----kskblvoice";
+    char head[256];
+    int head_len = snprintf(head, sizeof(head),
+        "--%s\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.wav\"\r\n"
+        "Content-Type: audio/wav\r\n\r\n", boundary);
+    char tail[64];
+    int tail_len = snprintf(tail, sizeof(tail), "\r\n--%s--\r\n", boundary);
+    size_t total = (size_t)head_len + wav_len + (size_t)tail_len;
+
+    esp_http_client_config_t cfg = {
+        .url               = ASR_URL,
+        .method            = HTTP_METHOD_POST,
+        .timeout_ms        = 40000,
+        .buffer_size       = 1024,
+        .buffer_size_tx    = 4096,
+        .crt_bundle_attach = esp_crt_bundle_attach,
+    };
+    esp_http_client_handle_t cli = esp_http_client_init(&cfg);
+    if (cli == NULL) {
+        return ESP_FAIL;
+    }
+    char auth[CFG_KEY_MAX + 8];
+    snprintf(auth, sizeof(auth), "Bearer %s", api_key);
+    esp_http_client_set_header(cli, "Authorization", auth);
+    char ctype[128];
+    snprintf(ctype, sizeof(ctype), "multipart/form-data; boundary=%s", boundary);
+    esp_http_client_set_header(cli, "Content-Type", ctype);
+
+    esp_err_t err = esp_http_client_open(cli, (int)total);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "ASR 连接失败：%s", esp_err_to_name(err));
+        esp_http_client_cleanup(cli);
+        return err;
+    }
+    esp_http_client_write(cli, head, head_len);
+    for (size_t off = 0; off < wav_len; off += 4096) {
+        size_t n = wav_len - off > 4096 ? 4096 : wav_len - off;
+        esp_http_client_write(cli, (const char *)wav + off, (int)n);
+    }
+    esp_http_client_write(cli, tail, tail_len);
+
+    (void)esp_http_client_fetch_headers(cli);
+    int status = esp_http_client_get_status_code(cli);
+    char resp[1024];
+    int total_read = 0;
+    while (total_read < (int)sizeof(resp) - 1) {
+        int n = esp_http_client_read(cli, resp + total_read, (int)sizeof(resp) - 1 - total_read);
+        if (n <= 0) {
+            break;
+        }
+        total_read += n;
+    }
+    resp[total_read] = '\0';
+    esp_http_client_close(cli);
+    esp_http_client_cleanup(cli);
+
+    ESP_LOGI(TAG, "ASR HTTP %d：%.200s", status, resp);
+    if (status != 200) {
+        return ESP_FAIL;
+    }
+    return json_get_string(resp, "text", text, cap) ? ESP_OK : ESP_FAIL;
+}
+
+static esp_err_t chat_ask(const char *api_key, const char *question,
+                          char *reply, size_t cap)
+{
+    char q[600];
+    json_escape(question, q, sizeof(q));
+    char *body = malloc(1100);
+    if (body == NULL) {
+        return ESP_ERR_NO_MEM;
+    }
+    int n = snprintf(body, 1100,
+        "{\"model\":\"deepseek-chat\",\"stream\":false,"
+        "\"messages\":[{\"role\":\"system\",\"content\":"
+        "\"你是一个中文语音助手，回答要短、口语化，最多两句话，不要用 Markdown。\"},"
+        "{\"role\":\"user\",\"content\":\"%s\"}]}", q);
+    if (n <= 0 || n >= 1100) {
+        free(body);
+        return ESP_ERR_INVALID_SIZE;
+    }
+
+    char *resp = malloc(RESP_MAX);
+    if (resp == NULL) {
+        free(body);
+        return ESP_ERR_NO_MEM;
+    }
+    esp_err_t err = http_post(CHAT_URL, "application/json", body, (size_t)n,
+                              api_key, resp, RESP_MAX);
+    free(body);
+    if (err == ESP_OK) {
+        err = json_get_string(resp, "content", reply, cap) ? ESP_OK : ESP_FAIL;
+    }
+    free(resp);
+    return err;
+}
+
+/* ------------------------------ 对外 ------------------------------ */
+static void talk_task(void *arg)
+{
+    int seconds = (int)(intptr_t)arg;
+    size_t samples = (size_t)VOICE_RATE * (size_t)seconds;
+    size_t pcm_bytes = samples * sizeof(int16_t);
+    uint8_t *wav = heap_caps_malloc(44 + pcm_bytes, MALLOC_CAP_8BIT);
+    if (wav == NULL) {
+        ESP_LOGE(TAG, "【语音】内存不足，录不了 %d 秒", seconds);
+        ble_svc_notify("【错误】内存不足");
+        vTaskDelete(NULL);
+        return;
+    }
+
+    ESP_LOGI(TAG, "【语音】请说话，录音 %d 秒...", seconds);
+    ble_svc_notify("正在听...");
+    if (mic_record((int16_t *)(wav + 44), samples) != ESP_OK) {
+        free(wav);
+        vTaskDelete(NULL);
+        return;
+    }
+    wav_header(wav, (uint32_t)pcm_bytes);
+    ESP_LOGI(TAG, "【语音】录音完成，上传识别...");
+
+    app_cfg_t cfg;
+    if (cfg_load(&cfg) != ESP_OK || cfg.api_key[0] == '\0') {
+        ESP_LOGE(TAG, "【语音】没有 API Key");
+        free(wav);
+        vTaskDelete(NULL);
+        return;
+    }
+
+    char text[512] = {0};
+    if (asr_upload(wav, 44 + pcm_bytes, cfg.api_key, text, sizeof(text)) != ESP_OK) {
+        ESP_LOGE(TAG, "【语音】识别失败");
+        ble_svc_notify("【错误】识别失败");
+        free(wav);
+        vTaskDelete(NULL);
+        return;
+    }
+    free(wav);
+    ESP_LOGI(TAG, "【语音】识别到：%s", text);
+    if (text[0] == '\0') {
+        ble_svc_notify("没听清");
+        vTaskDelete(NULL);
+        return;
+    }
+    ble_svc_notify("听到");
+
+    char reply[REPLY_MAX] = {0};
+    if (chat_ask(cfg.api_key, text, reply, sizeof(reply)) != ESP_OK) {
+        ESP_LOGE(TAG, "【语音】对话失败");
+        ble_svc_notify("【错误】对话失败");
+        vTaskDelete(NULL);
+        return;
+    }
+    ESP_LOGI(TAG, "【语音】回答：%s", reply);
+    ble_svc_notify("回答");
+    speak_feed((const uint8_t *)reply, strlen(reply));
+    vTaskDelete(NULL);
+}
+
+esp_err_t voice_init(void)
+{
+    return ESP_OK;
+}
+
+esp_err_t voice_start_talk(int seconds)
+{
+    if (!mic_ready()) {
+        ESP_LOGE(TAG, "【语音】麦克风未初始化");
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (seconds <= 0 || seconds > 5) {
+        seconds = VOICE_SECONDS;
+    }
+    if (xTaskCreate(talk_task, "voice_talk", 12288, (void *)(intptr_t)seconds, 5, NULL) != pdPASS) {
+        return ESP_ERR_NO_MEM;
+    }
+    return ESP_OK;
+}
+
+static void ask_task(void *arg)
+{
+    char *q = (char *)arg;
+    app_cfg_t cfg;
+    if (cfg_load(&cfg) == ESP_OK && cfg.api_key[0] != '\0') {
+        char reply[REPLY_MAX] = {0};
+        if (chat_ask(cfg.api_key, q, reply, sizeof(reply)) == ESP_OK) {
+            ESP_LOGI(TAG, "【对话】%s -> %s", q, reply);
+            speak_feed((const uint8_t *)reply, strlen(reply));
+        }
+    }
+    free(q);
+    vTaskDelete(NULL);
+}
+
+esp_err_t voice_ask(const char *text)
+{
+    if (text == NULL || text[0] == '\0') {
+        return ESP_ERR_INVALID_ARG;
+    }
+    char *copy = strdup(text);
+    if (copy == NULL) {
+        return ESP_ERR_NO_MEM;
+    }
+    if (xTaskCreate(ask_task, "voice_ask", 12288, copy, 5, NULL) != pdPASS) {
+        free(copy);
+        return ESP_ERR_NO_MEM;
+    }
+    return ESP_OK;
+}

@@ -26,8 +26,8 @@ Smallest app partition is 0x400000 bytes.
 ```
 
 - 应用固件（首版）：1,689,840 字节
-- 最终固件（TLS 修复 + 串口命令）：`firmware\kskbl_tts.bin`，**1,762,416 字节**
-- SHA256：`457FC6127E128C0CEEDA5C65C75D38A406AF2A577373085BFE2BC8312BFC5C4D`
+- 最终固件（TLS 修复 + 串口命令 + 语音对话）：`firmware\kskbl_tts.bin`，**1,852,672 字节**
+- SHA256：`C9B6962E87B93469225CA54B8A21087478FFDC1041C14CE95002AC6EDB1225A6`
 - 编译器告警：0（只有 IDF 自身 Kconfig 的若干 NOTE，与本工程无关）
 
 ## 2. 构建过程中真实遇到的错误（原文）
@@ -185,6 +185,55 @@ audio: 测试音播放完成（1000 ms）
 
 > 本机没有蓝牙射频，手机连接与写特征这一步由用户的 BLE 调试助手完成；
 > 我通过新增的串口命令 `#say` 复现了同一条 TTS→I2S 播放链路。
+
+### 4.3 长文本问题（手机 MTU=23）
+
+手机截图显示“发送 141/183/262 Byte”，但串口每次只收到 **20 字节**：
+
+```
+【收到】高压就是计算�（20 字节）
+tts: 合成 20 字节文本
+HTTP 400: Invalid request body: invalid unicode code point
+```
+
+根因不是 TTS，而是手机 App 没有按 MTU 分包：默认 MTU=23，单次 Write 最多
+20 字节，App 把后面的字节丢掉了，且最后一个汉字被切成半个。
+
+固件的处理：
+
+- 静默窗口 300ms → 600ms，给连续分包留时间；
+- 新增 `utf8_complete()`：末尾是半个汉字时最多再等 1.5 秒，仍不完整就
+  Notify `【错误】文本被截断:请改WriteDefault或设MTU247`，不再把坏 UTF-8 送 TTS。
+
+手机侧解决：**Write No Response → Write Default**，或换 nRF Connect（自动
+请求 MTU=247），或在 App 里把 MTU 设为 247。
+
+### 4.4 板载麦克风语音对话（新增）
+
+从板子资料 `ble__routines/04_bt_a2dp_sink` 找到 BSP 引脚并本地化
+`esp_codec_dev`（含 ES8389 驱动）：
+
+- ES8389 I2S：BCLK=GPIO3、LRCK=GPIO4、SDOUT=GPIO6、无 MCLK、codec 从模式
+- ES8389 I2C：SDA=GPIO0、SCL=GPIO1、地址 0x20
+- 麦克风挂 **I2S1**，MAX98357 继续挂 I2S0，互不冲突
+- 录音 16kHz/16bit/mono，3 秒约 96KB，全部在内存，无 PSRAM 依赖
+
+链路：`#talk` → 录音 3s → `POST /v1/tools/asr`（multipart WAV）
+→ `POST /chat/completions` → 现有 TTS 播报。
+
+上板自测（用喇叭念“你好”，麦克风同时录下来）：
+
+```
+【语音】请说话，录音 3 秒...
+ASR HTTP 200：{"text":"他这是行，只是。你好。","duration_ms":3000}
+【语音】识别到：他这是行，只是。你好。
+HTTP 200：{"choices":[{"message":{"content":"你好！你这句话好像没说完..."}}]}
+【语音】回答：你好！你这句话好像没说完，能再说清楚一点吗？
+【完成】已播报 102 字节文本，音频 324480 字节
+```
+
+识别结果里出现了“你好”，证明麦克风拾音、ASR、对话、TTS 四段都通。
+环境噪声会影响识别，正式使用时对着板子正常说话即可。
 
 ## 5. 关键实现核对
 

@@ -6,6 +6,7 @@
  */
 #include "serial_cmd.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 #include "freertos/FreeRTOS.h"
@@ -19,7 +20,9 @@
 #include "ble_svc.h"
 #include "cfg_store.h"
 #include "ds_tts.h"
+#include "mic.h"
 #include "speak.h"
+#include "voice.h"
 #include "wifi_sta.h"
 
 static const char *TAG = "serial";
@@ -47,6 +50,53 @@ static esp_err_t run_command(char *line)
         ESP_LOGI(TAG, "【串口】链路自检：DNS / TCP / 443 明文探测");
         ds_net_diag();
         return ESP_OK;
+    }
+
+    if (strcmp(line, "#mic") == 0) {
+        const size_t samples = 16000;      /* 1 秒 */
+        int16_t *buf = malloc(samples * sizeof(int16_t));
+        if (buf == NULL) {
+            ESP_LOGE(TAG, "【麦克风】内存不足");
+            return ESP_ERR_NO_MEM;
+        }
+        ESP_LOGI(TAG, "【麦克风】录音 1 秒，请对着板子说话...");
+        esp_err_t err = mic_record(buf, samples);
+        if (err == ESP_OK) {
+            int32_t peak = 0;
+            int64_t sum_abs = 0;
+            for (size_t i = 0; i < samples; i++) {
+                int32_t v = buf[i];
+                if (v < 0) {
+                    v = -v;
+                }
+                if (v > peak) {
+                    peak = v;
+                }
+                sum_abs += v;
+            }
+            ESP_LOGI(TAG, "【麦克风】峰值=%ld 平均绝对值=%ld（说话时应明显大于静音）",
+                     (long)peak, (long)(sum_abs / (int64_t)samples));
+        }
+        free(buf);
+        return err;
+    }
+
+    if (strcmp(line, "#talk") == 0) {
+        ESP_LOGI(TAG, "【语音】开始 3 秒录音对话");
+        return voice_start_talk(3);
+    }
+
+    if (strncmp(line, "#ask", 4) == 0) {
+        char *text = line + 4;
+        while (*text == ' ' || *text == '\t') {
+            text++;
+        }
+        if (*text == '\0') {
+            ESP_LOGW(TAG, "【语音】用法：#ask 你好");
+            return ESP_ERR_INVALID_ARG;
+        }
+        ESP_LOGI(TAG, "【语音】文字对话：%s", text);
+        return voice_ask(text);
     }
 
     if (strncmp(line, "#say", 4) == 0) {
