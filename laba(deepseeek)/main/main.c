@@ -29,10 +29,12 @@
 #include "audio_out.h"
 #include "ble_svc.h"
 #include "cfg_store.h"
+#include "log_ring.h"
 #include "mic.h"
 #include "serial_cmd.h"
 #include "speak.h"
 #include "voice.h"
+#include "web_api.h"
 #include "wifi_sta.h"
 
 static const char *TAG = "main";
@@ -77,17 +79,18 @@ void app_main(void)
     }
     ESP_ERROR_CHECK(err);
 
-    /* 2. 读配置，先打印出来，方便确认凭据到底有没有 */
+    /* 2. 读配置：只认新的 lcfg2，不读取旧固件 lcfg，避免复用旧配置 */
     app_cfg_t cfg;
-    if (cfg_load(&cfg) == ESP_OK) {
-        ESP_LOGI(TAG, "【配置】Wi-Fi=%s Key=%s 音色=%s",
-                 cfg.wifi_ssid[0] ? cfg.wifi_ssid : "(未设置)",
-                 cfg.api_key[0] ? "(已设置)" : "(未设置)",
-                 cfg.voice);
-    } else {
-        cfg_set_defaults(&cfg);
-        ESP_LOGW(TAG, "【配置】还没有保存过任何配置");
+    esp_err_t cfg_err = cfg_load(&cfg);
+    if (cfg_err != ESP_OK) {
+        ESP_LOGW(TAG, "【配置】没有可用的新配置，按默认值启动（旧配置不复用）");
     }
+    ESP_LOGI(TAG, "【配置】WiFi=%s Key=%s 蓝牙名=%s 模型=%s/%s 音色=%s 完整=%s",
+             cfg.wifi_ssid[0] ? cfg.wifi_ssid : "(未设置)",
+             cfg.api_key[0] ? "(已设置)" : "(未设置)",
+             cfg.bt_name,
+             cfg.provider, cfg.model, cfg.voice,
+             cfg_ready(&cfg) ? "是" : "否");
 
     /* 3. 音频输出：I2S + MAX98357，SD 脚拉高使能 */
     ESP_LOGI(TAG, "【音频】%s", AUDIO_OUT_DESC);
@@ -99,7 +102,7 @@ void app_main(void)
         ESP_LOGW(TAG, "【麦克风】初始化失败，语音对话功能不可用");
     }
 
-    /* 4. Wi-Fi STA：有 SSID 就尝试连接，没配也能先广播 BLE 等手机写配置 */
+    /* 4. Wi-Fi STA：有 SSID 就尝试连接，没配也能先广播 BLE 等配置 */
     ESP_ERROR_CHECK(wifi_sta_init());
     if (cfg.wifi_ssid[0] != '\0') {
         wifi_sta_apply(cfg.wifi_ssid, cfg.wifi_pass);
@@ -111,11 +114,11 @@ void app_main(void)
     /* 5.1 串口本机测试入口：#test / #say 你好，不依赖手机 */
     ESP_ERROR_CHECK(serial_cmd_init());
 
-    /* 5.2 语音对话：麦克风 -> ASR -> DeepSeek -> TTS */
-    voice_init();
-    voice_auto_start();     /* 上电自动监听，说一句答一句 */
+    /* 5.2 串口日志镜像：网页 /api/logs 使用 */
+    log_ring_init();
+    ESP_LOGI(TAG, "【日志】网页日志镜像已启用");
 
-    /* 6. NimBLE 协议栈 */
+    /* 6. NimBLE 协议栈（蓝牙名从新配置读取） */
     ESP_ERROR_CHECK(nimble_port_init());
     ble_hs_cfg.reset_cb        = on_stack_reset;
     ble_hs_cfg.sync_cb         = on_stack_sync;
@@ -125,7 +128,20 @@ void app_main(void)
     ble_store_config_init();
     nimble_port_freertos_init(nimble_host_task);
 
-    ESP_LOGI(TAG, "【就绪】手机搜索 BLE 名称 \"kskbl zdjd\" 并连接");
+    /* 7. AI 对话服务：必须所有配置项完成之后才启动 */
+    voice_init();
+    if (cfg_ready(&cfg)) {
+        ESP_LOGI(TAG, "【启动】配置完整，启动 AI 对话服务");
+        voice_auto_start();
+    } else {
+        ESP_LOGW(TAG, "【等待配置】配置不完整，AI 对话服务未启动；"
+                      "请用手机 BLE #wifi/#key 或网页保存完整配置");
+    }
+
+    /* 8. 网页配置接口（WiFi 起来后才能访问） */
+    web_api_init();
+
+    ESP_LOGI(TAG, "【就绪】手机搜索 BLE 名称 \"%s\" 并连接", cfg.bt_name);
     ESP_LOGI(TAG, "【就绪】发普通中文即播报；配置命令用 # 开头（#help 查看）");
     ESP_LOGI(TAG, "【接线】MAX98357: VIN=5V/3V3 GND=GND BCLK=GPIO57 LRC=GPIO56 "
                   "DIN=GPIO38 SD=GPIO37");

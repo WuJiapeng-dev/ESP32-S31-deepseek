@@ -801,6 +801,11 @@ function applyState(data){
   var bt = data.bt_name || data.btName || data.bluetooth_name || "";
   if (ssid) c.ssid = ssid;
   if (bt) c.btName = bt;
+  if (state.settings.model) {
+    if (data.provider) state.settings.model.provider = data.provider;
+    if (data.model) state.settings.model.model = data.model;
+    if (data.base_url) state.settings.model.baseUrl = data.base_url;
+  }
   var info = data.device || data.device_info || {};
   if (data.port) state.settings.deviceInfo.port = data.port;
   if (data.baud) state.settings.deviceInfo.baud = Number(data.baud);
@@ -809,6 +814,7 @@ function applyState(data){
   saveSettings();
   $("stateDump").textContent = JSON.stringify(data, null, 2);
   renderConnectionFields();
+  renderModel();
   renderHeader();
 }
 async function testConnection(){
@@ -1008,7 +1014,12 @@ async function saveModel(){
   renderHeader(); renderModel();
   toast("模型配置已保存", "ok");
   try {
-    var res = await deviceFetch("/api/save", {method:"POST", body:JSON.stringify({model:state.settings.model})}, 6000);
+    var res = await deviceFetch("/api/save", {method:"POST", body:JSON.stringify({
+      provider: provider,
+      model: name,
+      base_url: base,
+      api_key: key
+    })}, 6000);
     if (res.ok) { pushLog("模型配置已下发：" + provider + " / " + name, "ok"); toast("已同步模型到设备", "ok"); }
     else { pushLog("模型下发失败：HTTP " + res.status, "err"); }
   } catch(e) {

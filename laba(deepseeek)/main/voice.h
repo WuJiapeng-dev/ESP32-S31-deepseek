@@ -19,3 +19,7 @@ esp_err_t voice_ask(const char *text);
 void voice_auto_start(void);
 void voice_auto_set(bool on);
 bool voice_auto_get(void);
+
+/* “关机”指令：关闭 AI 会话并锁存，直到复位重启 */
+void voice_shutdown(const char *reason);
+bool voice_is_shutdown(void);

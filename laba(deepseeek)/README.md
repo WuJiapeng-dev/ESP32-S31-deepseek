@@ -232,7 +232,7 @@ python tools\serial_test.py COM8 "#say 你好"
 
 用法（现在是自动的，不用按键）：
 
-1. 板子上电、连上 Wi-Fi 后自动进入监听，串口打印：
+1. 板子上电，配置完整并连上 Wi-Fi 后自动进入监听，串口打印：
 
 ```
 【自动】已开启：环境噪声=xxx 说话阈值=xxxx
@@ -290,13 +290,54 @@ Write 只能带 20 字节，部分 App 不会自动分包，后面的字节根�
 
 ---
 
+### 5.7 配置 v2、网页接口与关机指令
+
+**配置初始化（v2）**
+
+- 新 NVS 命名空间 **`lcfg2`**，不再读取旧固件的 `lcfg`，避免把旧配置带进新会话；
+- 必填项：WiFi SSID、API Key、蓝牙名、模型名、接口地址、音色；
+- 启动顺序：NVS → 读取并打印全部配置 → 音频/麦克风 → WiFi → 播放/串口/日志 → NimBLE → **配置完整才启动 AI 对话**；
+- 配置不完整时串口打印“等待配置”，AI/VAD 不启动，不会拿半套配置去请求云端；
+- 配置完成（网页保存或 BLE `#wifi` + `#key`）后自动启动 AI。
+
+> 刷入这版后旧 `lcfg` 不再生效，原来的 WiFi/Key 需要重新填一次。
+
+**网页接口（已实现）**
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/state` | 返回 ssid、bt_name、voice、provider、model、base_url、ready、ip、log_id |
+| POST | `/api/save` | 保存 ssid / pass / bt_name / voice / provider / model / base_url / api_key |
+| GET | `/api/logs?id=N` | 增量串口日志（带递增序号） |
+| POST | `/api/test` | 播放“你好” |
+| POST | `/api/chat` | `{"text":"..."}` 文字对话 |
+| POST | `/api/reset` | 重启 |
+
+所有响应带 CORS，支持 OPTIONS 预检。配套网站见仓库根的 `网站(deepseeek)/`。
+
+**蓝牙名同步**
+
+- `bt_name` 存 NVS；启动时用于 GAP 名称和广播包；
+- 网页保存新名字后 `ble_svc_set_name()` 会停广播、改 name、重新广播；当前有手机连接时改为断开后生效。
+
+**关机指令**
+
+- 自动对话或 `#talk` 的 ASR 结果命中“关机”“退下”“关闭/退出/结束/停止 + 对话/助手/会话”时：
+  - 立即停止本轮，不再请求对话模型；
+  - `s_shutdown` 锁存，自动监听停止，`#auto on`、`#talk`、`#ask` 都拒绝；
+  - 串口打印“AI 对话会话已关闭，进入等待复位重启状态”，Notify 回 `已关机，等待复位`；
+  - 只有复位/重新上电才恢复。
+- 也可用 `#shutdown` 命令手动触发，便于测试。
+
 ## 6. 代码结构
 
 ```
 main/
-  main.c        启动顺序：NVS → 配置 → I2S → Wi-Fi → 播放任务 → NimBLE
-  ble_svc.c     BLE 广播/GATT/Notify + 手机命令解析（UUID、广播名写死在这里）
-  cfg_store.c   NVS 配置读写（命名空间 lcfg；Key 不硬编码）
+  main.c        启动顺序：NVS → 完整配置 → I2S/麦克风 → Wi-Fi → 播放/串口/日志 → NimBLE → 配置完整才启动 AI
+  ble_svc.c     BLE 广播/GATT/Notify + 配置命令；广播名来自 bt_name
+  cfg_store.c   NVS 配置读写（v2 命名空间 lcfg2，不读旧 lcfg）
+  log_ring.c    串口日志镜像，供 /api/logs 增量读取
+  web_api.c     /api/state /api/save /api/logs /api/test /api/chat /api/reset + CORS
   wifi_sta.c    Wi-Fi STA 连接 + 断线 3 秒重连
   speak.c       文本累积、600ms 静默切句、UTF-8 完整性检查、调 TTS、推 I2S
   ds_tts.c      DeepSeek TTS HTTPS 客户端（边收边播，24kHz PCM）
@@ -342,7 +383,10 @@ main/
 ## 8. 当前验证边界（诚实说明）
 
 - **软件**：工程可在 ESP-IDF v6.1.0 + `esp32s31` 下编译出 `.bin`（见 `firmware/`）。
-- **上板**：COM8 烧录成功；串口确认固件启动、Wi-Fi 自动连接、
+- **本版构建**：v2 配置/网页接口/关机指令已编译通过（1,894,256 字节）；但由于本次执行环境
+  只检测到 `COM1`、没有检测到 CH343 串口，**未能烧录到板子**，因此 HTTP 接口、蓝牙名同步、
+  关机锁存尚未做真机验证。烧录后旧 `lcfg` 不再生效，WiFi/Key 需要重新配置一次。
+- **上板（上一版）**：COM8 烧录成功；串口确认固件启动、Wi-Fi 自动连接、
   MAX98357 SD 拉高、BLE 广播 `kskbl zdjd`。
 - **手机 BLE**：用户手机已成功连接并写入“你好”，串口打印 `【收到】你好`、
   `【播放】你好`（见 `docs/BUILD_REPORT.md`）。

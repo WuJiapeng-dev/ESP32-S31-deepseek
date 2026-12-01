@@ -147,23 +147,29 @@ Access-Control-Allow-Headers: Content-Type
 
 蓝牙名默认 `kskbl zdjd`（含一个空格，逐字符保留）。WiFi 建议使用 **2.4G**。
 
-### 当前固件的实际情况（重要，不要误解）
+### 当前固件的实际情况（重要）
 
-本仓库的 `laba(deepseeek)/` 固件是 **BLE + 本地语音 + DeepSeek ASR/TTS**，**目前没有 HTTP 服务器**，也没有 `bt_name` 这个 NVS 字段。因此：
+本仓库的 `laba(deepseeek)/` 固件已按本网站补齐 HTTP 接口（`/api/state`、`/api/save`、`/api/logs`、`/api/test`、`/api/chat`、`/api/reset`）和 `bt_name` 字段，并且：
 
-- 本网站的界面、localStorage、设备管理、模型/智能体/角色/音色/MCP、日志窗口全部可用；
-- 但“同步到真机”需要固件补上第 4 节的 HTTP 接口；
-- 未补之前，连接真机点保存会显示“同步失败：Failed to fetch”，这是真实结果，不是假成功。
+- 配置改为新 NVS 命名空间 **`lcfg2`**，**不再读取旧固件的 `lcfg`**；
+- 首次刷入新固件时所有配置为空（蓝牙名默认 `kskbl zdjd`），WiFi/Key 需要重新配置；
+- 配置不完整时 AI 对话服务**不会启动**，串口会打印“等待配置”；
+- 全部配置完成后才启动 AI（语音对话/VAD）。
 
-### 固件侧最小改动交接
+因此第一次使用顺序是：
 
-1. **配置**：`cfg_store` 增加 `bt_name`（默认 `kskbl zdjd`），与 `ssid`/`pass` 一起存 NVS；`/api/state` 读回。
-2. **蓝牙名生效**：BLE 初始化时用 `bt_name` 调 `ble_svc_gap_device_name_set()`，广播包里的 complete name 也用它；修改后需要停广播→改 name→重新广播（NimBLE 运行中改设备名不一定立即生效）。
-3. **HTTP 服务**：`esp_http_server` 注册 `/api/state`、`/api/save`、`/api/logs`、`/api/test`、`/api/chat`、`/api/reset`；`/api/save` 写 NVS，WiFi 配置变更后重连。
-4. **日志环**：把串口日志同时写入内存环形缓冲（带递增序号），`/api/logs?id=N` 返回 N 之后的新行；注意 4KB 左右分块和 CORS。
-5. **CORS**：所有响应加 `Access-Control-Allow-Origin: *`，处理 OPTIONS。
+1. 手机 BLE 连 `kskbl zdjd`，发 `#wifi 名称|密码`、`#key sk-xxx`（或网页配好后保存）；
+2. 板子连上 WiFi 后，浏览器打开网站并添加 `http://板子IP`；
+3. 在“连接”页确认 SSID/蓝牙名，修改后保存即下发；
+4. 配置完整后自动开始语音对话。
 
-在未改固件前，网页日志也可用 `monitor.bat` 直连串口替代。
+> 注意：因为不再复用旧配置，刷完这版固件后原来的 WiFi/Key 不会自动带过来，需要重新填一次。这是按“不复用旧配置”的要求做的。
+
+### 模型字段说明
+
+`/api/save` 会保存 `provider`、`model`、`base_url`、`api_key`，`/api/state` 会读回；这些字段已和网页的“更换模型”表单对齐。
+
+当前固件的语音回答仍走 DeepSeek 的 `/chat/completions` 和 DeepSeek TTS；如果切换到 Qwen，网页配置会保存/下发，但固件侧还需要把 `chat_ask()` 的请求地址和模型换成 `base_url/model`，并处理“对话 Key”和“TTS Key”可能是两把不同 Key 的问题。这部分没有在本次改动里擅自改，避免破坏现有可用的 DeepSeek 链路。
 
 ---
 
@@ -206,4 +212,5 @@ Access-Control-Allow-Headers: Content-Type
   - 重新读取 `/api/state` 得到新值；
   - 日志页增量拉到 5 行，id 递增；
   - localStorage 三组键按设备隔离。
-- 真机同步未验证：当前 `laba(deepseeek)` 固件无 HTTP 接口（见第 5 节）。
+- 真机同步未验证：`laba(deepseeek)` 固件已编译出带 HTTP 接口的 v2 固件（1,894,256 字节），
+  但本次环境没有检测到 CH343 串口（只有 COM1），未烧录；真机联调需烧录后再测。

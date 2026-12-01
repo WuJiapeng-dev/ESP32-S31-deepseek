@@ -38,14 +38,18 @@
 #include "speak.h"
 #include "utf8_util.h"
 #include "voice.h"
+#include "web_api.h"
 #include "wifi_sta.h"
 
 static const char *TAG = "ble";
 
-#define DEVICE_NAME         "kskbl zdjd"
+#define DEVICE_NAME         CFG_BT_NAME_DEFAULT
 #define ADV_INSTANCE        0
 #define WRITE_BUF_MAX       512
 #define PREFERRED_MTU       247
+
+/* 运行期蓝牙广播名，来源于配置（网页 / BLE 命令可改） */
+static char s_bt_name[CFG_BT_NAME_MAX] = CFG_BT_NAME_DEFAULT;
 
 static const ble_uuid128_t s_svc_uuid =
     BLE_UUID128_INIT(0x9e, 0xca, 0xdc, 0x24, 0x0e, 0xe5, 0xa9, 0xe0,
@@ -176,6 +180,7 @@ static bool cmd_save_and_reload(app_cfg_t *c)
         return false;
     }
     speak_reload_cfg();
+    web_api_on_config_saved();
     return true;
 }
 
@@ -223,6 +228,12 @@ static void handle_command(char *cmd)
         }
         voice_auto_set(on);
         notify_fmt("自动对话%s", on ? "已开启" : "已暂停");
+        return;
+    }
+
+    if (strcmp(cmd, "#shutdown") == 0) {
+        ESP_LOGW(TAG, "【关机】手机下发关机命令");
+        voice_shutdown("手机 BLE #shutdown");
         return;
     }
 
@@ -455,8 +466,11 @@ static void ble_advertise(void)
 
     uint8_t adv[31];
     size_t n = 0;
-    const char *name = DEVICE_NAME;
+    const char *name = s_bt_name;
     size_t name_len = strlen(name);
+    if (name_len > 24) {
+        name_len = 24;      /* 31 字节广播包：3 flags + 1 type + 1 len + name */
+    }
     adv[n++] = 0x02;
     adv[n++] = BLE_HS_ADV_TYPE_FLAGS;
     adv[n++] = BLE_HS_ADV_F_DISC_GEN | BLE_HS_ADV_F_BREDR_UNSUP;
@@ -488,7 +502,7 @@ static void ble_advertise(void)
         ESP_LOGE(TAG, "【错误】启动广播失败 rc=%d", rc);
         return;
     }
-    ESP_LOGI(TAG, "【蓝牙】正在广播，设备名 \"%s\"", DEVICE_NAME);
+    ESP_LOGI(TAG, "【蓝牙】正在广播，设备名 \"%s\"", s_bt_name);
 }
 
 /* ------------------------------------------------------------------ */
@@ -546,6 +560,11 @@ static int ble_gap_event_cb(struct ble_gap_event *event, void *arg)
 /* ------------------------------------------------------------------ */
 esp_err_t ble_svc_init(void)
 {
+    app_cfg_t c;
+    if (cfg_load(&c) == ESP_OK && c.bt_name[0] != '\0') {
+        strlcpy(s_bt_name, c.bt_name, sizeof(s_bt_name));
+    }
+
     int rc = ble_att_set_preferred_mtu(PREFERRED_MTU);
     if (rc != 0) {
         ESP_LOGW(TAG, "【警告】设置首选 MTU 失败 rc=%d", rc);
@@ -554,7 +573,7 @@ esp_err_t ble_svc_init(void)
     ble_svc_gap_init();
     ble_svc_gatt_init();
 
-    rc = ble_svc_gap_device_name_set(DEVICE_NAME);
+    rc = ble_svc_gap_device_name_set(s_bt_name);
     if (rc != 0) {
         ESP_LOGE(TAG, "【错误】设置设备名失败 rc=%d", rc);
         return ESP_FAIL;
@@ -572,6 +591,7 @@ esp_err_t ble_svc_init(void)
     }
 
     ESP_LOGI(TAG, "【蓝牙】GATT 就绪：6a400001/0002/0003-b5a3-f393-e0a9-e50e24dcca9e");
+    ESP_LOGI(TAG, "【蓝牙】广播名由配置决定：\"%s\"", s_bt_name);
 
     /* 配置命令的处理任务：只创建一次 */
     if (s_cmd_q == NULL) {
@@ -583,6 +603,33 @@ esp_err_t ble_svc_init(void)
         }
     }
     return ESP_OK;
+}
+
+void ble_svc_set_name(const char *name)
+{
+    if (name == NULL || name[0] == '\0') {
+        return;
+    }
+    if (strcmp(name, s_bt_name) == 0) {
+        return;
+    }
+    strlcpy(s_bt_name, name, sizeof(s_bt_name));
+    ble_svc_gap_device_name_set(s_bt_name);
+
+    if (s_conn_handle != BLE_HS_CONN_HANDLE_NONE) {
+        ESP_LOGI(TAG, "【蓝牙】广播名已更新为 \"%s\"（当前已连接，断开后生效）", s_bt_name);
+        return;
+    }
+    if (!ble_hs_synced()) {
+        ESP_LOGI(TAG, "【蓝牙】广播名已更新为 \"%s\"（协议栈未就绪，稍后广播生效）", s_bt_name);
+        return;
+    }
+
+    if (ble_gap_ext_adv_active(ADV_INSTANCE)) {
+        ble_gap_ext_adv_stop(ADV_INSTANCE);
+    }
+    ble_advertise();
+    ESP_LOGI(TAG, "【蓝牙】广播名已更新并重新广播：\"%s\"", s_bt_name);
 }
 
 void ble_svc_start(void)

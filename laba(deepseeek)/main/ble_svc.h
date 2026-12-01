@@ -15,6 +15,9 @@ void ble_svc_start(void);
 /* 向手机发 Notify；未连接/未订阅时只打日志，不阻塞 */
 void ble_svc_notify(const char *text);
 
+/* 修改蓝牙广播名（写入 NVS 后由网页/BLE 调用）；已连接时下次广播生效 */
+void ble_svc_set_name(const char *name);
+
 /* 把一条 # 命令投入配置队列（串口本机测试也走这里） */
 bool ble_svc_submit_cmd(const char *cmd);
 

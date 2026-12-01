@@ -255,6 +255,31 @@ I (4394) voice: 【自动】已开启：环境噪声=256 说话阈值=1424
 同一版固件在安静房间里观察 15 秒没有误触发；`#auto off` 可暂停，
 `#auto on` 恢复。环境噪声大的房间建议调高阈值或改用 `#talk`。
 
+### 4.6 配置 v2 / 网页接口 / 关机指令（本次改动）
+
+- 配置迁到新的 NVS 命名空间 **`lcfg2`**，不再读取旧的 `lcfg`；
+- `app_cfg_t` 新增 `bt_name`、`provider`、`model`、`base_url`；
+- 启动顺序改为：NVS → 读取并打印全部配置 → I2S/麦克风 → WiFi → 播放/串口/日志
+  → NimBLE → **只有 `cfg_ready()` 为真才 `voice_auto_start()`**；配置不完整时
+  只打印“等待配置”，不启动 AI；
+- 新增 HTTP 服务：`/api/state`、`/api/save`、`/api/logs`、`/api/test`、
+  `/api/chat`、`/api/reset`，带 CORS/OPTIONS；
+- 串口日志经 `log_ring` 镜像，`/api/logs?id=N` 增量返回；
+- `bt_name` 用于 BLE GAP 名称和广播包，网页保存后停广播→改名→重新广播；
+- 关机指令：ASR 文本命中“关机/退下/关闭对话…”时锁存 `s_shutdown`，
+  停止 AI 会话，`#auto on`/`#talk`/`#ask` 拒绝，等待复位重启。
+
+构建结果：
+
+```
+kskbl_tts.bin binary size 0x1ce770 bytes (1,894,256 bytes)
+SHA256: ACD12BE5A1D85AEB58F09737D6552AAD53F200A013AD347ABCCA7F04CBA90D7B
+```
+
+**烧录状态：未烧录。** 本次执行环境 `GetPortNames()` 只返回 `COM1`，
+`pnputil` 也没有 CH343，无法定位开发板串口；因此 HTTP/蓝牙名/关机只完成编译，
+未做真机验证。烧录后旧 `lcfg` 不再生效，需要重新配置 WiFi/Key。
+
 ## 5. 关键实现核对
 
 - 广播名：`kskbl zdjd`（10 字符，含 1 个空格）
@@ -262,7 +287,7 @@ I (4394) voice: 【自动】已开启：环境噪声=256 说话阈值=1424
 - Notify 使用 NimBLE 自动生成的 CCCD `0x2902`
 - I2S：BCLK=57、LRC=56、DIN=38、SD=37（启动拉高）
 - TTS：`format=pcm`，24kHz/16bit 单声道；边收边推 I2S，不缓存整段音频
-- Key/Wi-Fi：只存 NVS（命名空间 `lcfg`），源码和 git 中无任何真实凭据
+- Key/Wi-Fi：只存 NVS（v2 命名空间 `lcfg2`），源码和 git 中无任何真实凭据
 - 普通中文与 `#` 命令分流；命令结果走 Notify，所有步骤走中文串口日志
 - 配置命令先入 4 深度队列，由独立 `ble_cmd` 任务处理，避免在 NimBLE host
   回调里做 NVS 提交 / Wi-Fi 重连导致连接卡顿

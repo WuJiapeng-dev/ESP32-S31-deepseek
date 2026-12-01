@@ -100,6 +100,11 @@ static esp_err_t run_command(char *line)
         return ESP_OK;
     }
 
+    if (strcmp(line, "#shutdown") == 0) {
+        voice_shutdown("串口 #shutdown");
+        return ESP_OK;
+    }
+
     if (strcmp(line, "#talk") == 0) {
         ESP_LOGI(TAG, "【语音】开始 3 秒录音对话");
         return voice_start_talk(3);

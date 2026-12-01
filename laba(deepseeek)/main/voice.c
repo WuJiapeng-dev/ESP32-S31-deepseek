@@ -36,6 +36,7 @@ static const char *TAG = "voice";
 
 static volatile bool s_pipeline_busy;     /* 正在录音/识别/播报，自动监听暂停 */
 static volatile bool s_auto_on = true;    /* 上电默认自动对话 */
+static volatile bool s_shutdown;          /* 收到“关机”后锁存，等待复位重启 */
 static TaskHandle_t  s_auto_task;
 
 #define ASR_URL         "https://api.deepseek.com/v1/tools/asr"
@@ -342,6 +343,44 @@ static esp_err_t chat_ask(const char *api_key, const char *question,
 }
 
 /* ------------------------------ 对外 ------------------------------ */
+static bool text_is_shutdown(const char *text)
+{
+    if (text == NULL || text[0] == '\0') {
+        return false;
+    }
+    if (strstr(text, "关机") != NULL || strstr(text, "退下") != NULL) {
+        return true;
+    }
+    if (strstr(text, "关闭") != NULL || strstr(text, "退出") != NULL
+        || strstr(text, "结束") != NULL || strstr(text, "停止") != NULL) {
+        return strstr(text, "对话") != NULL || strstr(text, "助手") != NULL
+            || strstr(text, "会话") != NULL;
+    }
+    return false;
+}
+
+void voice_shutdown(const char *reason)
+{
+    if (s_shutdown) {
+        return;
+    }
+    s_shutdown = true;
+    s_auto_on = false;
+    ESP_LOGE(TAG, "【关机】收到关闭指令：%s", reason ? reason : "语音指令");
+    ESP_LOGE(TAG, "【关机】AI 对话会话已关闭，进入等待复位重启状态");
+    ble_svc_notify("已关机，等待复位");
+}
+
+/* 识别到关闭词就结束本轮，不再请求对话模型 */
+static bool handle_shutdown_text(const char *text)
+{
+    if (!text_is_shutdown(text)) {
+        return false;
+    }
+    voice_shutdown(text);
+    return true;
+}
+
 static void talk_run(int seconds)
 {
     size_t samples = (size_t)VOICE_RATE * (size_t)seconds;
@@ -380,6 +419,9 @@ static void talk_run(int seconds)
     ESP_LOGI(TAG, "【语音】识别到：%s", text);
     if (text[0] == '\0') {
         ble_svc_notify("没听清");
+        return;
+    }
+    if (handle_shutdown_text(text)) {
         return;
     }
     ble_svc_notify("听到");
@@ -435,6 +477,9 @@ static void process_pcm(uint8_t *wav, size_t pcm_bytes)
     }
     ESP_LOGI(TAG, "【自动】识别到：%s", text);
     if (text[0] == '\0') {
+        return;
+    }
+    if (handle_shutdown_text(text)) {
         return;
     }
     ble_svc_notify("听到");
@@ -495,6 +540,10 @@ static void auto_task(void *arg)
     size_t n = 0;
 
     for (;;) {
+        if (s_shutdown) {
+            vTaskDelay(pdMS_TO_TICKS(1000));
+            continue;
+        }
         if (!s_auto_on || s_pipeline_busy || speak_busy() || !wifi_sta_connected()) {
             vTaskDelay(pdMS_TO_TICKS(200));
             continue;
@@ -574,6 +623,10 @@ static void auto_task(void *arg)
 
 void voice_auto_start(void)
 {
+    if (s_shutdown) {
+        ESP_LOGW(TAG, "【自动】已关机，忽略启动请求（请复位重启）");
+        return;
+    }
     if (s_auto_task != NULL) {
         return;
     }
@@ -585,6 +638,10 @@ void voice_auto_start(void)
 
 void voice_auto_set(bool on)
 {
+    if (on && s_shutdown) {
+        ESP_LOGW(TAG, "【自动】已关机，等待复位，不能重新开启");
+        return;
+    }
     s_auto_on = on;
     ESP_LOGI(TAG, "【自动】%s", on ? "已开启" : "已暂停");
 }
@@ -601,6 +658,10 @@ esp_err_t voice_init(void)
 
 esp_err_t voice_start_talk(int seconds)
 {
+    if (s_shutdown) {
+        ESP_LOGW(TAG, "【语音】已关机，等待复位重启");
+        return ESP_ERR_INVALID_STATE;
+    }
     if (!mic_ready()) {
         ESP_LOGE(TAG, "【语音】麦克风未初始化");
         return ESP_ERR_INVALID_STATE;
@@ -631,8 +692,16 @@ static void ask_task(void *arg)
     vTaskDelete(NULL);
 }
 
+bool voice_is_shutdown(void)
+{
+    return s_shutdown;
+}
+
 esp_err_t voice_ask(const char *text)
 {
+    if (s_shutdown) {
+        return ESP_ERR_INVALID_STATE;
+    }
     if (text == NULL || text[0] == '\0') {
         return ESP_ERR_INVALID_ARG;
     }
