@@ -89,7 +89,7 @@
                         " LRC=GPIO" _AUDIO_STR(AUDIO_I2S_LRC_GPIO) \
                         " DIN=GPIO" _AUDIO_STR(AUDIO_I2S_DIN_GPIO) \
                         " SD=GPIO" _AUDIO_STR(AUDIO_I2S_SD_GPIO) \
-                        "(默认悬空=使能) -> 数字功放(MAX98357A)"
+                        "(已拉高使能) -> 数字功放(MAX98357A)"
 #endif
 
 esp_err_t audio_out_init(void);

@@ -273,12 +273,21 @@ I (4394) voice: 【自动】已开启：环境噪声=256 说话阈值=1424
 
 ```
 kskbl_tts.bin binary size 0x1ce820 bytes (1,894,432 bytes)
-SHA256: 0F729D75FBEA7406F71F443222F1A2F699DBE1EFAC5FFAC4048FC1F0A8D388DC
+SHA256: 25AB4A530292149D64E4F3AE2D5DDCDC9BF9F8B505F40D6366911B1C272F05C9
 ```
 
-**烧录状态：未烧录。** 本次执行环境 `GetPortNames()` 只返回 `COM1`，
-`pnputil` 也没有 CH343，无法定位开发板串口；因此 HTTP/蓝牙名/关机只完成编译，
-未做真机验证。烧录后旧 `lcfg` 不再生效，需要重新配置 WiFi/Key。
+**烧录状态：已烧录到 COM8。** 第一次启动发现 HTTP 服务因 `max_open_sockets`
+默认 7 超过 LWIP 上限而启动失败，已改为 4 并重新编译、烧录。复位后串口确认：
+
+```
+W (501) cfg: lcfg2 不存在：按全新配置启动（不复用旧固件 lcfg）
+I (511) main: 【配置】WiFi=(未设置) Key=(未设置) ... 完整=否
+I (1081) ble: 【蓝牙】正在广播，设备名 "kskbl zdjd"
+W (1071) main: 【等待配置】配置不完整，AI 对话服务未启动
+I (1101) web: HTTP 配置接口已启动：/api/state /api/save /api/logs
+```
+
+旧 `lcfg` 不再生效，需要重新配置 WiFi/Key；配置完整后 AI 才会启动。
 
 ## 5. 关键实现核对
 

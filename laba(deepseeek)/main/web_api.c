@@ -310,6 +310,7 @@ esp_err_t web_api_init(void)
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.stack_size = 8192;
     cfg.max_uri_handlers = 12;
+    cfg.max_open_sockets = 4;      /* HTTP 内部占用 3 个，默认 7 会超过 LWIP 上限 */
     cfg.lru_purge_enable = true;
 
     esp_err_t err = httpd_start(&s_server, &cfg);

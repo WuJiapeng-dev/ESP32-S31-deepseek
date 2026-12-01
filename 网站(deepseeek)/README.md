@@ -212,5 +212,5 @@ Access-Control-Allow-Headers: Content-Type
   - 重新读取 `/api/state` 得到新值；
   - 日志页增量拉到 5 行，id 递增；
   - localStorage 三组键按设备隔离。
-- 真机同步未验证：`laba(deepseeek)` 固件已编译出带 HTTP 接口的 v2 固件（1,894,432 字节），
-  但本次环境没有检测到 CH343 串口（只有 COM1），未烧录；真机联调需烧录后再测。
+- 真机同步未验证：`laba(deepseeek)` 固件已编译并烧录到 COM8（1,894,432 字节），
+  启动日志确认 HTTP 接口已启动；但新配置为空、尚未配 WiFi/Key，真机同步需配置后再测。
