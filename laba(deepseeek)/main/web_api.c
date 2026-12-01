@@ -188,7 +188,7 @@ static esp_err_t handler_save(httpd_req_t *req)
     if (json_get_str(body, "base_url", tmp, sizeof(tmp))) {
         strlcpy(c.base_url, tmp, sizeof(c.base_url));
     }
-    if (json_get_str(body, "api_key", tmp, sizeof(tmp))) {
+    if (json_get_str(body, "api_key", tmp, sizeof(tmp)) && tmp[0] != '\0') {
         strlcpy(c.api_key, tmp, sizeof(c.api_key));
     }
 
