@@ -95,6 +95,10 @@ static esp_err_t run_command(char *line)
             ESP_LOGW(TAG, "【自动】用法：#auto on / #auto off");
             return ESP_ERR_INVALID_ARG;
         }
+        if (on && voice_is_shutdown()) {
+            ESP_LOGW(TAG, "【自动】已关机，等待复位重启，不能重新开启");
+            return ESP_ERR_INVALID_STATE;
+        }
         voice_auto_set(on);
         ESP_LOGI(TAG, "【自动】自动对话%s", on ? "已开启" : "已暂停");
         return ESP_OK;

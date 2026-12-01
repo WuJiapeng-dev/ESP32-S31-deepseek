@@ -226,6 +226,10 @@ static void handle_command(char *cmd)
             ble_svc_notify("用法:#auto on/off");
             return;
         }
+        if (on && voice_is_shutdown()) {
+            ble_svc_notify("已关机，请复位重启");
+            return;
+        }
         voice_auto_set(on);
         notify_fmt("自动对话%s", on ? "已开启" : "已暂停");
         return;

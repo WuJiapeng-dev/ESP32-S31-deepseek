@@ -272,8 +272,8 @@ I (4394) voice: 【自动】已开启：环境噪声=256 说话阈值=1424
 构建结果：
 
 ```
-kskbl_tts.bin binary size 0x1ce770 bytes (1,894,256 bytes)
-SHA256: A688E29F6AB29186FB45A32D813884321AD758D9C726AC930767AC5E82E4C6DD
+kskbl_tts.bin binary size 0x1ce820 bytes (1,894,432 bytes)
+SHA256: 0F729D75FBEA7406F71F443222F1A2F699DBE1EFAC5FFAC4048FC1F0A8D388DC
 ```
 
 **烧录状态：未烧录。** 本次执行环境 `GetPortNames()` 只返回 `COM1`，
