@@ -1,5 +1,8 @@
 # ESP32-S31-deepseek
 
+> **文档更新（2026-12-17）**：三态功能表、架构与目录映射见 [docs/STATUS.md](docs/STATUS.md)；配置/接口/排错见 [docs/USAGE.md](docs/USAGE.md)；安全与本地路径处理见 [docs/SECURITY_AND_PRIVACY.md](docs/SECURITY_AND_PRIVACY.md)。本次只改文档，未移动文件，未改源码与固件。
+
+
 ESP32-S31 语音交互固件与工具仓库。当前有两个模块：
 
 1. **`laba(deepseeek)`**：手机 BLE / 板载麦克风 → DeepSeek ASR/对话/TTS → MAX98357 喇叭的固件；

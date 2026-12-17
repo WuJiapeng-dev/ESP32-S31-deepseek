@@ -67,9 +67,9 @@ MAX98357 模块：
 
 ### 3.1 环境事实（本机实测）
 
-- `IDF_PATH = D:\esp\v6.1\esp-idf`，ESP-IDF **v6.1.0**
-- 工具链实际装在 `C:\Espressif\tools\...`（`riscv32-esp-elf 15.2.0`、`cmake 4.0.3`、`ninja 1.12.1`）
-- Python 虚拟环境：`C:\Espressif\tools\python\v6.1\venv`
+- `IDF_PATH = <ESP-IDF 根目录>`，ESP-IDF **v6.1.0**
+- 工具链实际装在 `<ESP-IDF 工具目录>\...`（`riscv32-esp-elf 15.2.0`、`cmake 4.0.3`、`ninja 1.12.1`）
+- Python 虚拟环境：`<ESP-IDF 工具目录>\python\v6.1\venv`
 - 目标 `esp32s31` 是 preview 目标，所有 `idf.py` 命令必须带 `--preview`
 - 本机 PowerShell 策略为 Restricted，所以只提供 `.bat`，没有 `.ps1`
 - `esp-idf` 目录下的 `.git` 已不存在（配置阶段不会卡在 git describe）
@@ -405,5 +405,5 @@ main/
 
 ## 9. 本地仓库
 
-本目录是独立 git 仓库，`build/` 等临时产物已忽略。
-不推送任何远程；需要上传时由用户指定仓库后再操作。
+本目录已并入 `ESP32-S31-deepseek` 仓库，`build/` 等临时产物已忽略。
+

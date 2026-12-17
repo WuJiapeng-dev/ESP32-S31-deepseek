@@ -1,11 +1,11 @@
 # 构建与验证记录
 
 - 日期：2026-11-30
-- 工程：`C:\Users\yyn\Desktop\laba(deepseeek)`
+- 工程：`<本地工程目录>\laba(deepseeek)`
 - 目标：`esp32s31`（preview）
-- ESP-IDF：v6.1.0（`D:\esp\v6.1\esp-idf`）
+- ESP-IDF：v6.1.0（`<ESP-IDF 根目录>`）
 - 工具链：`riscv32-esp-elf 15.2.0` / `cmake 4.0.3` / `ninja 1.12.1`
-- Python：`C:\Espressif\tools\python\v6.1\venv`（3.11.15）
+- Python：`<ESP-IDF 工具目录>\python\v6.1\venv`（3.11.15）
 
 ## 1. 编译结果
 
@@ -35,7 +35,7 @@ Smallest app partition is 0x400000 bytes.
 第一次直接运行 `build.bat` 时，在 cmake 配置阶段失败：
 
 ```
-File "C:\Espressif\tools\python\Lib\asyncio\windows_utils.py", line 63, in pipe
+File "<ESP-IDF 工具目录>\python\Lib\asyncio\windows_utils.py", line 63, in pipe
     h2 = _winapi.CreateFile(
 PermissionError: [WinError 5] 拒绝访问。
 ```
@@ -46,7 +46,7 @@ PermissionError: [WinError 5] 拒绝访问。
 
 此外还遇到并绕开了两个环境问题：
 
-1. `export.bat` 默认去 `C:\Users\yyn\.espressif` 找 Python 环境，失败；
+1. `export.bat` 默认去 `<用户目录>\.espressif` 找 Python 环境，失败；
    本机实际环境在 `C:\Espressif\tools`。`build.bat` 因此不调用 `export.bat`，
    而是显式设置 `IDF_PATH / IDF_TOOLS_PATH / IDF_PYTHON_ENV_PATH / PATH`。
 2. `idf.py` 需要 `PYTHONUTF8=1`，否则中文 Windows 下会提示
@@ -108,7 +108,7 @@ I (896) ble: 【蓝牙】GATT 就绪：6a400001/0002/0003-b5a3-f393-e0a9-e50e24d
 I (906) ble: 【蓝牙】协议栈同步完成
 I (916) ble: 【蓝牙】正在广播，设备名 "kskbl zdjd"
 I (926) main: 【就绪】手机搜索 BLE 名称 "kskbl zdjd" 并连接
-I (2166) wifi: 【网络】已连接 <SSID>，IP 192.168.1.110
+I (2166) wifi: 【网络】已连接 <SSID>，IP <设备局域网IP>
 ```
 
 说明：
